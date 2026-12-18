@@ -22,11 +22,11 @@ cpu-scheduler/
   script.js    Part 1: scheduling engine (no DOM). Part 2: scheduling user interface
   report.js    PDF report download (jsPDF)
   team.js      Meet Our Team section (names and photo paths are written in this file)
-  assets/team/ put the four real team photographs here
+  images/      put the four real team photographs here
   README.md    this file
 ```
 
-The scheduling code (`script.js`) does not depend on the report or team code, so those can never affect scheduling results.
+The scheduling engine in `script.js` remains the source of truth for every result. `report.js` reads fresh calculated data from its small report-data interface; `team.js` only renders the four static team cards.
 
 `simulate()` in `script.js` is the scheduling engine. It returns a list of steps (events). The interface only draws these steps, so the Gantt chart, queue and tables always come from real algorithm logic.
 
@@ -137,9 +137,9 @@ The scheduling engine was also checked outside the browser with Node.js. SRTF wa
 
 ## Download PDF Reports
 
-Both buttons create a PDF in your browser using the real results of the scheduling engine. Nothing is uploaded anywhere, and no values are hardcoded.
+The report buttons create PDFs in your browser using the real results of the scheduling engine. Nothing is uploaded anywhere, and no values are hardcoded.
 
-**Download PDF Report** appears in the simulator after the selected algorithm has finished (press Start, or press Next Step until the end). It works for FCFS, SJF, SRTF, Priority and Round Robin. The PDF contains:
+**Download PDF Report** buttons are visible in the simulator for FCFS, SJF, SRTF, Priority and Round Robin. You can download a report for any algorithm using the current process input, even if another algorithm is selected on screen. Each PDF contains:
 
 - project title and the selected algorithm,
 - the input process table (PID, AT, BT, Priority),
@@ -151,7 +151,7 @@ Both buttons create a PDF in your browser using the real results of the scheduli
 
 File names: `FCFS_Report.pdf`, `SJF_Report.pdf`, `SRTF_Report.pdf`, `Priority_Report.pdf`, `RoundRobin_Report.pdf`.
 
-**Download Comparison Report** appears in the Compare section after you press Compare All Algorithms. It saves `CPU_Scheduling_Comparison.pdf` with the input data, the comparison table (best values highlighted, ties shown), bar graphs for the three averages, the automatic conclusion, and the Gantt chart and calculation table of all five algorithms.
+**Download Comparison Report** is available in the simulator report bar and in the Compare section after you press Compare All Algorithms. It saves `CPU_Scheduling_Comparison.pdf` with the input data, the comparison table (best values highlighted, ties shown), bar graphs for the three averages, the automatic conclusion, and the Gantt chart and calculation table of all five algorithms.
 
 The report uses the processes and time quantum currently entered in the simulator. The PDF libraries need an internet connection to load.
 
@@ -159,16 +159,18 @@ The report uses the processes and time quantum currently entered in the simulato
 
 The last section shows four photographs and four names, with no upload or edit controls. They are written permanently in the project, so every visitor sees the same team after every refresh.
 
-To change them, open `team.js` and edit the `TEAM` list at the top:
+The four team names and image paths are permanently defined in `team.js`:
 
 ```js
 const TEAM = [
-  { name: "Member name", photo: "assets/team/member1.jpg" },
-  ...
+  { name: "Khushi Hedau", photo: "images/khushi-hedau.png" },
+  { name: "Akshada Andhale", photo: "images/akshada-andhale.png" },
+  { name: "Ananya Agrawal", photo: "images/ananya-agrawal.png" },
+  { name: "Jayant Sengar", photo: "images/jayant-sengar.png" }
 ];
 ```
 
-Place the image files in the `assets/team/` folder, using the same file names as in `photo`. Then commit and push. If a photo file is missing, the card shows the first letter of the name instead of a broken image.
+Keep the four image files in the root-level `images/` folder using the exact file names shown above. Commit and push the `images/` folder along with `team.js` so the photos also appear on Vercel.
 
 ## Deploying changes (Git and Vercel)
 

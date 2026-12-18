@@ -171,9 +171,9 @@
   }
 
   /* ---------- report 1: one algorithm ---------- */
-  function buildAlgorithmReport() {
-    if (!window.CPUReportData || !CPUReportData.hasProcs()) throw new Error("Add processes and run a simulation first.");
-    const d = CPUReportData.forAlgorithm(CPUReportData.currentAlgo());
+  function buildAlgorithmReport(key) {
+    if (!window.CPUReportData || !CPUReportData.hasProcs()) throw new Error("Add processes first.");
+    const d = CPUReportData.forAlgorithm(key || CPUReportData.currentAlgo());
     const accent = hexToRgb(d.algo.color);
     const doc = newDoc();
     let y = drawHeader(doc, "Simulation Report - " + d.algo.label, accent);
@@ -276,20 +276,27 @@
   }
 
   /* ---------- buttons ---------- */
-  function wire(buttonId, messageId, build) {
-    const btn = $(buttonId);
-    if (!btn) return;
-    btn.addEventListener("click", () => {
-      const msg = $(messageId);
-      try {
-        const name = build();
-        if (msg) { msg.textContent = "Downloaded " + name + "."; msg.className = "msg ok"; }
-      } catch (e) {
-        if (msg) { msg.textContent = "Could not create the PDF: " + e.message; msg.className = "msg error"; }
-        if (window.console) console.error(e);
-      }
-    });
+  function showMessage(button, message) {
+    const bar = button.closest(".report-bar");
+    const msg = bar ? bar.querySelector(".msg") : $("reportMsg");
+    if (msg) {
+      msg.textContent = message;
+      msg.className = "msg " + (message.startsWith("Downloaded") ? "ok" : "error");
+    }
   }
-  wire("btnPdf", "reportMsg", buildAlgorithmReport);
-  wire("btnCmpPdf", "cmpReportMsg", buildComparisonReport);
+
+  /* The HTML uses data attributes so every visible report button is wired. */
+  document.addEventListener("click", event => {
+    const button = event.target.closest("[data-pdf-algo], [data-pdf-compare]");
+    if (!button) return;
+    try {
+      const name = button.hasAttribute("data-pdf-compare")
+        ? buildComparisonReport()
+        : buildAlgorithmReport(button.getAttribute("data-pdf-algo"));
+      showMessage(button, "Downloaded " + name + ".");
+    } catch (error) {
+      showMessage(button, "Could not create the PDF: " + error.message);
+      if (window.console) console.error(error);
+    }
+  });
 })();

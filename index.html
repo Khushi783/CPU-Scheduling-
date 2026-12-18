@@ -1,244 +1,210 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CPU Scheduling Simulator</title>
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
-
 <body>
 
-  <!-- ================= NAVIGATION ================= -->
-  <nav class="nav">
-    <a class="brand" href="#top"><span class="brand-dot"></span>CPU Scheduler</a>
-    <div class="nav-links">
-      <a href="#simulator">Simulator</a>
-      <a href="#compare">Compare</a>
-      <a href="#preemptive">Preemptive vs Non-Preemptive</a>
-      <a href="#learn">Learn</a>
-      <a href="#assumptions">Assumptions</a>
-      <a href="#team">Team</a>
+<!-- ================= NAVIGATION ================= -->
+<nav class="nav">
+  <a class="brand" href="#top"><span class="brand-dot"></span>CPU Scheduler</a>
+  <div class="nav-links">
+    <a href="#simulator">Simulator</a>
+    <a href="#compare">Compare</a>
+    <a href="#preemptive">Preemptive vs Non-Preemptive</a>
+    <a href="#learn">Learn</a>
+    <a href="#assumptions">Assumptions</a>
+    <a href="#team">Team</a>
+  </div>
+</nav>
+
+<main id="top">
+
+<!-- ================= HERO + DASHBOARD ================= -->
+<header class="hero">
+  <h1>CPU Scheduling Simulator</h1>
+  <p class="subtitle">An Interactive Learning and Comparison Platform for Operating Systems</p>
+</header>
+
+<section class="stats" aria-label="Dashboard">
+  <div class="stat"><span class="stat-label">Total Processes</span><span class="stat-value" id="dTotal">0</span></div>
+  <div class="stat"><span class="stat-label">Selected Algorithm</span><span class="stat-value" id="dAlgo">-</span></div>
+  <div class="stat"><span class="stat-label">Simulation Time</span><span class="stat-value" id="dTime">0</span></div>
+  <div class="stat"><span class="stat-label">Running Process</span><span class="stat-value" id="dRunning">Idle</span></div>
+  <div class="stat"><span class="stat-label">Average Waiting Time</span><span class="stat-value" id="dWT">-</span></div>
+  <div class="stat"><span class="stat-label">Average Turnaround Time</span><span class="stat-value" id="dTAT">-</span></div>
+</section>
+
+<!-- ================= ALGORITHM CARDS ================= -->
+<section class="algo-cards" id="algoCards" aria-label="Choose an algorithm"></section>
+
+<!-- ================= PROCESS INPUT ================= -->
+<section class="panel" id="input">
+  <h2>1. Enter your processes</h2>
+  <div class="input-grid">
+    <div>
+      <div class="form-row">
+        <label>Process ID<input id="fPid" type="text" placeholder="P1" maxlength="10" autocomplete="off"></label>
+        <label>Arrival Time (AT)<input id="fAt" type="number" min="0" step="1" placeholder="0"></label>
+        <label>Burst Time (BT)<input id="fBt" type="number" min="1" step="1" placeholder="5"></label>
+        <label>Priority<input id="fPr" type="number" step="1" placeholder="1"></label>
+      </div>
+      <p class="hint">Priority: a smaller number means a higher priority (1 is higher than 2). All four fields are required so that every algorithm can run on the same data.</p>
+      <div class="btn-row">
+        <button class="btn primary" id="btnAdd">Add Process</button>
+        <button class="btn" id="btnEdit">Edit Process</button>
+        <button class="btn" id="btnDelete">Delete Process</button>
+        <button class="btn danger" id="btnClear">Clear All</button>
+        <button class="btn accent" id="btnSample">Load Sample Data</button>
+      </div>
+      <p class="msg" id="formMsg" role="status"></p>
+      <label class="quantum">Time Quantum for Round Robin
+        <input id="quantum" type="number" min="1" step="1" value="2">
+      </label>
     </div>
-  </nav>
+    <div class="table-wrap">
+      <table class="tbl" id="procTable"></table>
+      <p class="hint">Click a row to select it, then use Edit Process or Delete Process.</p>
+    </div>
+  </div>
+</section>
 
-  <main id="top">
+<!-- ================= SIMULATOR ================= -->
+<section class="panel" id="simulator">
+  <h2>2. Run the simulation</h2>
+  <div class="algo-banner" id="algoBanner"></div>
 
-    <!-- ================= HERO + DASHBOARD ================= -->
-    <header class="hero">
-      <h1>CPU Scheduling Simulator</h1>
-      <p class="subtitle">An Interactive Learning and Comparison Platform for Operating Systems</p>
-    </header>
+  <div class="controls">
+    <button class="btn primary" id="btnStart">Start</button>
+    <button class="btn" id="btnPause">Pause</button>
+    <button class="btn" id="btnResume">Resume</button>
+    <button class="btn" id="btnNext">Next Step</button>
+    <button class="btn" id="btnReset">Reset</button>
+    <label class="speed">Speed
+      <select id="speed">
+        <option value="slow">Slow</option>
+        <option value="normal" selected>Normal</option>
+        <option value="fast">Fast</option>
+      </select>
+    </label>
+    <button class="btn accent push" id="btnCompare">Compare All Algorithms</button>
+  </div>
+  <div class="report-bar" id="reportBar" aria-label="Download simulation reports">
+    <strong class="report-title">Download PDF Reports</strong>
+    <button class="btn report" type="button" data-pdf-algo="fcfs">Download PDF Report - FCFS</button>
+    <button class="btn report" type="button" data-pdf-algo="sjf">Download PDF Report - SJF</button>
+    <button class="btn report" type="button" data-pdf-algo="srtf">Download PDF Report - SRTF</button>
+    <button class="btn report" type="button" data-pdf-algo="priority">Download PDF Report - Priority</button>
+    <button class="btn report" type="button" data-pdf-algo="rr">Download PDF Report - Round Robin</button>
+    <button class="btn report" type="button" data-pdf-compare>Download Comparison Report</button>
+    <span class="msg" id="reportMsg" role="status" aria-live="polite"></span>
+  </div>
+  <div class="progress"><div id="progressBar"></div></div>
 
-    <section class="stats" aria-label="Dashboard">
-      <div class="stat"><span class="stat-label">Total Processes</span><span class="stat-value" id="dTotal">0</span>
-      </div>
-      <div class="stat"><span class="stat-label">Selected Algorithm</span><span class="stat-value" id="dAlgo">-</span>
-      </div>
-      <div class="stat"><span class="stat-label">Simulation Time</span><span class="stat-value" id="dTime">0</span>
-      </div>
-      <div class="stat"><span class="stat-label">Running Process</span><span class="stat-value"
-          id="dRunning">Idle</span></div>
-      <div class="stat"><span class="stat-label">Average Waiting Time</span><span class="stat-value" id="dWT">-</span>
-      </div>
-      <div class="stat"><span class="stat-label">Average Turnaround Time</span><span class="stat-value"
-          id="dTAT">-</span></div>
-    </section>
+  <div class="sim-grid">
+    <div class="card">
+      <h3>Live CPU status</h3>
+      <div id="cpuPanel"></div>
+    </div>
+    <div class="card">
+      <h3>Why did this happen?</h3>
+      <div id="whyPanel" class="why"></div>
+      <h4>Recent events</h4>
+      <ol id="eventLog" class="log"></ol>
+    </div>
+  </div>
 
-    <!-- ================= ALGORITHM CARDS ================= -->
-    <section class="algo-cards" id="algoCards" aria-label="Choose an algorithm"></section>
+  <div class="card">
+    <h3>Live Gantt chart</h3>
+    <div class="gantt-scroll" id="ganttBox"></div>
+  </div>
 
-    <!-- ================= PROCESS INPUT ================= -->
-    <section class="panel" id="input">
-      <h2>1. Enter your processes</h2>
-      <div class="input-grid">
-        <div>
-          <div class="form-row">
-            <label>Process ID<input id="fPid" type="text" placeholder="P1" maxlength="10" autocomplete="off"></label>
-            <label>Arrival Time (AT)<input id="fAt" type="number" min="0" step="1" placeholder="0"></label>
-            <label>Burst Time (BT)<input id="fBt" type="number" min="1" step="1" placeholder="5"></label>
-            <label>Priority<input id="fPr" type="number" step="1" placeholder="1"></label>
-          </div>
-          <p class="hint">Priority: a smaller number means a higher priority (1 is higher than 2). All four fields are
-            required so that every algorithm can run on the same data.</p>
-          <div class="btn-row">
-            <button class="btn primary" id="btnAdd">Add Process</button>
-            <button class="btn" id="btnEdit">Edit Process</button>
-            <button class="btn" id="btnDelete">Delete Process</button>
-            <button class="btn danger" id="btnClear">Clear All</button>
-            <button class="btn accent" id="btnSample">Load Sample Data</button>
-          </div>
-          <p class="msg" id="formMsg" role="status"></p>
-          <label class="quantum">Time Quantum for Round Robin
-            <input id="quantum" type="number" min="1" step="1" value="2">
-          </label>
-        </div>
-        <div class="table-wrap">
-          <table class="tbl" id="procTable"></table>
-          <p class="hint">Click a row to select it, then use Edit Process or Delete Process.</p>
-        </div>
-      </div>
-    </section>
+  <div class="sim-grid wide-left">
+    <div class="card">
+      <h3>Live process calculation table</h3>
+      <div class="table-wrap" id="calcBox"></div>
+      <p class="hint">Click a process row to see its calculation step by step.</p>
+    </div>
+    <div class="card">
+      <h3>Calculation steps</h3>
+      <div id="explainBox" class="explain"></div>
+    </div>
+  </div>
+</section>
 
-    <!-- ================= SIMULATOR ================= -->
-    <section class="panel" id="simulator">
-      <h2>2. Run the simulation</h2>
-      <div class="algo-banner" id="algoBanner"></div>
+<!-- ================= COMPARE ================= -->
+<section class="panel" id="compare">
+  <h2>3. Compare all algorithms</h2>
+  <p class="hint" id="compareHint">Add processes, then press <strong>Compare All Algorithms</strong>. All five algorithms run on exactly the same data.</p>
+  <div id="compareOut" hidden>
+    <div class="report-bar">
+      <button class="btn report" type="button" data-pdf-compare>Download Comparison Report</button>
+      <span class="msg" id="cmpReportMsg" role="status" aria-live="polite"></span>
+    </div>
+    <div class="card"><h3>Final comparison</h3><div class="table-wrap" id="cmpTable"></div></div>
+    <div class="charts">
+      <div class="card"><h3>Average Waiting Time</h3><div class="chart-box"><canvas id="chWT"></canvas></div></div>
+      <div class="card"><h3>Average Turnaround Time</h3><div class="chart-box"><canvas id="chTAT"></canvas></div></div>
+      <div class="card"><h3>Average Response Time</h3><div class="chart-box"><canvas id="chRT"></canvas></div></div>
+    </div>
+    <div class="card conclusion"><h3>Automatic conclusion</h3><div id="conclusion"></div></div>
+    <div id="cmpDetails"></div>
+  </div>
+</section>
 
-      <div class="controls">
-        <button class="btn primary" id="btnStart">Start</button>
-        <button class="btn" id="btnPause">Pause</button>
-        <button class="btn" id="btnResume">Resume</button>
-        <button class="btn" id="btnNext">Next Step</button>
-        <button class="btn" id="btnReset">Reset</button>
-        <label class="speed">Speed
-          <select id="speed">
-            <option value="slow">Slow</option>
-            <option value="normal" selected>Normal</option>
-            <option value="fast">Fast</option>
-          </select>
-        </label>
-        <button class="btn accent push" id="btnCompare">Compare All Algorithms</button>
-      </div>
+<!-- ================= PREEMPTIVE VS NON-PREEMPTIVE ================= -->
+<section class="panel" id="preemptive">
+  <h2>Preemptive vs Non-Preemptive Scheduling</h2>
+  <div class="two-col">
+    <div class="card">
+      <h3>Non-Preemptive Scheduling</h3>
+      <p>Once a process gets the CPU, it keeps it until it finishes. Nobody can take the CPU away from it.</p>
+      <p>Algorithms in this project: <strong>FCFS</strong>, <strong>SJF</strong>, <strong>Non-Preemptive Priority</strong>.</p>
+    </div>
+    <div class="card">
+      <h3>Preemptive Scheduling</h3>
+      <p>The operating system can interrupt a running process and give the CPU to another process.</p>
+      <p>Algorithms in this project: <strong>Round Robin</strong> and <strong>SRTF</strong>.</p>
+    </div>
+  </div>
+  <ul class="plain">
+    <li><strong>FCFS</strong> is based on Arrival Time, not Priority.</li>
+    <li><strong>SJF</strong> picks the process with the shortest Burst Time among those that have arrived.</li>
+    <li><strong>Priority Scheduling</strong> picks by Priority Number (smaller number = higher priority).</li>
+    <li><strong>Round Robin</strong> gives every process a turn of one Time Quantum.</li>
+    <li><strong>SJF and SRTF are different.</strong> SJF is non-preemptive: it never interrupts a running process. SRTF is the preemptive version of SJF: it compares every new arrival with the running process's remaining time and switches if the new one is strictly shorter.</li>
+  </ul>
+</section>
 
-      <!-- ===== PDF REPORTS: always visible (no "hidden" attribute). report.js wires these by data attributes. ===== -->
-      <div class="report-bar" id="reportBar">
-        <strong class="report-title">Download PDF Reports:</strong>
-        <button class="btn report" type="button" data-pdf-algo="fcfs">Download PDF Report - FCFS</button>
-        <button class="btn report" type="button" data-pdf-algo="sjf">Download PDF Report - SJF</button>
-        <button class="btn report" type="button" data-pdf-algo="srtf">Download PDF Report - SRTF</button>
-        <button class="btn report" type="button" data-pdf-algo="priority">Download PDF Report - Priority</button>
-        <button class="btn report" type="button" data-pdf-algo="rr">Download PDF Report - Round Robin</button>
-        <button class="btn report" type="button" data-pdf-compare>Download Comparison Report</button>
-        <span class="msg" id="reportMsg" role="status"></span>
-      </div>
-      <div class="progress">
-        <div id="progressBar"></div>
-      </div>
+<!-- ================= LEARN ================= -->
+<section class="panel" id="learn">
+  <h2>Learn CPU Scheduling</h2>
+  <div class="learn-grid" id="learnGrid"></div>
+</section>
 
-      <div class="sim-grid">
-        <div class="card">
-          <h3>Live CPU status</h3>
-          <div id="cpuPanel"></div>
-        </div>
-        <div class="card">
-          <h3>Why did this happen?</h3>
-          <div id="whyPanel" class="why"></div>
-          <h4>Recent events</h4>
-          <ol id="eventLog" class="log"></ol>
-        </div>
-      </div>
+<!-- ================= ASSUMPTIONS ================= -->
+<section class="panel" id="assumptions">
+  <h2>Algorithm assumptions</h2>
+  <ol class="plain" id="assumptionList"></ol>
+</section>
 
-      <div class="card">
-        <h3>Live Gantt chart</h3>
-        <div class="gantt-scroll" id="ganttBox"></div>
-      </div>
+<!-- ================= MEET OUR TEAM (always the last section) ================= -->
+<section class="panel team" id="team">
+  <h2>Meet Our Team</h2>
+  <div class="team-grid" id="teamGrid"></div>
+  <p class="footer-line">CPU Scheduling Simulator - B.Tech Operating Systems project. Built with HTML, CSS and vanilla JavaScript.</p>
+</section>
 
-      <div class="sim-grid wide-left">
-        <div class="card">
-          <h3>Live process calculation table</h3>
-          <div class="table-wrap" id="calcBox"></div>
-          <p class="hint">Click a process row to see its calculation step by step.</p>
-        </div>
-        <div class="card">
-          <h3>Calculation steps</h3>
-          <div id="explainBox" class="explain"></div>
-        </div>
-      </div>
-    </section>
+</main>
 
-    <!-- ================= COMPARE ================= -->
-    <section class="panel" id="compare">
-      <h2>3. Compare all algorithms</h2>
-      <p class="hint" id="compareHint">Add processes, then press <strong>Compare All Algorithms</strong>. All five
-        algorithms run on exactly the same data.</p>
-      <div id="compareOut" hidden>
-        <div class="report-bar">
-          <button class="btn report" type="button" data-pdf-compare>Download Comparison Report</button>
-          <span class="msg" id="cmpReportMsg" role="status"></span>
-        </div>
-        <div class="card">
-          <h3>Final comparison</h3>
-          <div class="table-wrap" id="cmpTable"></div>
-        </div>
-        <div class="charts">
-          <div class="card">
-            <h3>Average Waiting Time</h3>
-            <div class="chart-box"><canvas id="chWT"></canvas></div>
-          </div>
-          <div class="card">
-            <h3>Average Turnaround Time</h3>
-            <div class="chart-box"><canvas id="chTAT"></canvas></div>
-          </div>
-          <div class="card">
-            <h3>Average Response Time</h3>
-            <div class="chart-box"><canvas id="chRT"></canvas></div>
-          </div>
-        </div>
-        <div class="card conclusion">
-          <h3>Automatic conclusion</h3>
-          <div id="conclusion"></div>
-        </div>
-        <div id="cmpDetails"></div>
-      </div>
-    </section>
-
-    <!-- ================= PREEMPTIVE VS NON-PREEMPTIVE ================= -->
-    <section class="panel" id="preemptive">
-      <h2>Preemptive vs Non-Preemptive Scheduling</h2>
-      <div class="two-col">
-        <div class="card">
-          <h3>Non-Preemptive Scheduling</h3>
-          <p>Once a process gets the CPU, it keeps it until it finishes. Nobody can take the CPU away from it.</p>
-          <p>Algorithms in this project: <strong>FCFS</strong>, <strong>SJF</strong>, <strong>Non-Preemptive
-              Priority</strong>.</p>
-        </div>
-        <div class="card">
-          <h3>Preemptive Scheduling</h3>
-          <p>The operating system can interrupt a running process and give the CPU to another process.</p>
-          <p>Algorithms in this project: <strong>Round Robin</strong> and <strong>SRTF</strong>.</p>
-        </div>
-      </div>
-      <ul class="plain">
-        <li><strong>FCFS</strong> is based on Arrival Time, not Priority.</li>
-        <li><strong>SJF</strong> picks the process with the shortest Burst Time among those that have arrived.</li>
-        <li><strong>Priority Scheduling</strong> picks by Priority Number (smaller number = higher priority).</li>
-        <li><strong>Round Robin</strong> gives every process a turn of one Time Quantum.</li>
-        <li><strong>SJF and SRTF are different.</strong> SJF is non-preemptive: it never interrupts a running process.
-          SRTF is the preemptive version of SJF: it compares every new arrival with the running process's remaining time
-          and switches if the new one is strictly shorter.</li>
-      </ul>
-    </section>
-
-    <!-- ================= LEARN ================= -->
-    <section class="panel" id="learn">
-      <h2>Learn CPU Scheduling</h2>
-      <div class="learn-grid" id="learnGrid"></div>
-    </section>
-
-    <!-- ================= ASSUMPTIONS ================= -->
-    <section class="panel" id="assumptions">
-      <h2>Algorithm assumptions</h2>
-      <ol class="plain" id="assumptionList"></ol>
-    </section>
-
-    <!-- ================= MEET OUR TEAM (always the last section) ================= -->
-    <section class="panel team" id="team">
-      <h2>Meet Our Team</h2>
-      <div class="team-grid" id="teamGrid"></div>
-      <p class="footer-line">CPU Scheduling Simulator - B.Tech Operating Systems project. Built with HTML, CSS and
-        vanilla JavaScript.</p>
-    </section>
-
-  </main>
-
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
-  <script src="script.js?v=2"></script>
-  <script src="report.js?v=2"></script>
-  <script src="team.js?v=2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="script.js?v=3"></script>
+<script src="report.js?v=3"></script>
+<script src="team.js?v=3"></script>
 </body>
-
 </html>

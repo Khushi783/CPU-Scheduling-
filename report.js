@@ -271,8 +271,8 @@
     });
 
     addFooters(doc, "Comparison Report");
-    doc.save("Comparison_Report.pdf");
-    return "Comparison_Report.pdf";
+    doc.save("CPU_Scheduling_Comparison.pdf");
+    return "CPU_Scheduling_Comparison.pdf";
   }
 
   /* ---------- buttons ---------- */

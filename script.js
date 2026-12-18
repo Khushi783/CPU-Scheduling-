@@ -1,783 +1,308 @@
 "use strict";
 
 /* =====================================================================
-   PART 1 - SCHEDULING ENGINE (no DOM code here)
-   simulate() runs one algorithm and returns a list of "steps".
-   Every step is one meaningful event (arrival, selection, idle,
-   quantum expiry, completion). The UI only draws these steps, so the
-   Gantt chart, queue and tables always come from real algorithm logic.
+   report.js - "Download PDF Report" (per algorithm) and
+   "Download Comparison Report"
+
+   Uses jsPDF + jsPDF-AutoTable (loaded from a CDN in index.html).
+   All numbers come from window.CPUReportData, which re-runs the real
+   scheduling engine in script.js. Nothing is hardcoded here.
+
+   Buttons are found by data attributes in index.html:
+     data-pdf-algo="fcfs|sjf|srtf|priority|rr"   -> one algorithm report
+     data-pdf-compare                            -> comparison report
    ===================================================================== */
+(function () {
+  if (typeof document === "undefined") return;
 
-const ALGOS = {
-  fcfs: {
-    key: "fcfs", short: "FCFS", name: "First Come First Served", label: "FCFS (Non-Preemptive)",
-    type: "Non-Preemptive", color: "#3B82F6",
-    desc: "The process that arrives first gets the CPU first. Once execution starts, it continues until completion."
-  },
-  sjf: {
-    key: "sjf", short: "SJF", name: "Shortest Job First", label: "SJF (Non-Preemptive)",
-    type: "Non-Preemptive", color: "#22C55E",
-    desc: "The process with the shortest burst time among the arrived processes is selected. Once execution starts, it continues until completion. This is NOT SRTF."
-  },
-  srtf: {
-    key: "srtf", short: "SRTF", name: "Shortest Remaining Time First", label: "SRTF (Preemptive \u2013 Shortest Remaining Time First)",
-    type: "Preemptive", color: "#F97316",
-    desc: "SRTF selects the process with the shortest remaining execution time. If a new process arrives with a shorter remaining time than the currently running process, the CPU switches to the new process."
-  },
-  priority: {
-    key: "priority", short: "Priority", name: "Priority Scheduling", label: "Priority (Non-Preemptive Priority)",
-    type: "Non-Preemptive", color: "#8B5CF6",
-    desc: "The process with the highest priority among the arrived processes is selected. A smaller priority number means a higher priority (1 beats 2). Once execution starts, it continues until completion."
-  },
-  rr: {
-    key: "rr", short: "Round Robin", name: "Round Robin", label: "Round Robin (Preemptive)",
-    type: "Preemptive", color: "#06B6D4",
-    desc: "Each process receives CPU time for a fixed time quantum. If it does not finish, it returns to the end of the ready queue."
-  }
-};
-const ALGO_ORDER = ["fcfs", "sjf", "srtf", "priority", "rr"];
+  const LEFT = 15, WIDTH = 180, TOP = 20, BOTTOM_MARGIN = 20;
+  const COLOR = {
+    dark: [17, 24, 39], text: [30, 41, 59], muted: [100, 116, 139], line: [203, 213, 225],
+    soft: [241, 245, 249], purple: [139, 92, 246], cyan: [6, 182, 212], idle: [148, 163, 184],
+    bestFill: [209, 250, 229], bestText: [21, 128, 61]
+  };
+  const FILE_NAME = { fcfs: "FCFS", sjf: "SJF", srtf: "SRTF", priority: "Priority", rr: "RoundRobin" };
+  const METRICS = [["wt", "Average Waiting Time"], ["tat", "Average Turnaround Time"], ["rt", "Average Response Time"]];
 
-/* Tie-breaking: primary key, then earlier arrival, then input order */
-const COMPARE = {
-  fcfs: (a, b) => a.at - b.at || a.idx - b.idx,
-  sjf: (a, b) => a.bt - b.bt || a.at - b.at || a.idx - b.idx,
-  priority: (a, b) => a.pr - b.pr || a.at - b.at || a.idx - b.idx
-};
-const PRIMARY = { fcfs: p => p.at, sjf: p => p.bt, priority: p => p.pr };
+  /* ---------- small helpers ---------- */
+  const hexToRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const clean = s => String(s).replace(/[\u2013\u2014]/g, "-");
+  const two = v => Number(v).toFixed(2);
+  const pageSize = doc => ({ w: doc.internal.pageSize.getWidth(), h: doc.internal.pageSize.getHeight() });
 
-function simulate(algoKey, input, quantum) {
-  const procs = input.map((p, i) => ({ pid: p.pid, at: p.at, bt: p.bt, pr: p.pr, idx: i }));
-  const n = procs.length;
-  const byPid = {};
-  procs.forEach(p => { byPid[p.pid] = p; });
-
-  const rem = {}, firstStart = {}, done = {};
-  procs.forEach(p => { rem[p.pid] = p.bt; });
-  const doneOrder = [];
-  const announced = new Set();
-  let time = 0, running = null, queue = [], cur = null;
-  const closedSegs = [];
-  const steps = [];
-  const isRR = algoKey === "rr";
-  const short = ALGOS[algoKey].short;
-
-  const pending = () => procs.filter(p => !announced.has(p.pid)).sort((a, b) => a.at - b.at || a.idx - b.idx);
-
-  function makeRows() {
-    return procs.map(p => {
-      const ct = done[p.pid] !== undefined ? done[p.pid] : null;
-      const fs = firstStart[p.pid] !== undefined ? firstStart[p.pid] : null;
-      let status = "notarr";
-      if (ct !== null) status = "done";
-      else if (running === p.pid) status = "running";
-      else if (announced.has(p.pid)) status = "ready";
-      return {
-        pid: p.pid, at: p.at, bt: p.bt, pr: p.pr, ct, fs, status, rem: rem[p.pid],
-        tat: ct !== null ? ct - p.at : null,
-        wt: ct !== null ? ct - p.at - p.bt : null,
-        rt: fs !== null ? fs - p.at : null
-      };
-    });
+  function newDoc() {
+    if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("The PDF library (jsPDF) did not load. Check your internet connection and refresh the page.");
+    const doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4" });
+    if (typeof doc.autoTable !== "function") throw new Error("The PDF table plugin (jsPDF-AutoTable) did not load. Check your internet connection and refresh the page.");
+    return doc;
   }
 
-  function averages(rows) {
-    const sum = k => rows.reduce((s, r) => s + r[k], 0) / rows.length;
-    return { wt: sum("wt"), tat: sum("tat"), rt: sum("rt") };
+  /* start a new page when fewer than h millimetres are left */
+  function ensure(doc, y, h) {
+    if (y + h > pageSize(doc).h - BOTTOM_MARGIN) { doc.addPage(); return TOP; }
+    return y;
   }
 
-  function snap(type, text, why, focus) {
-    const rows = makeRows();
-    const finished = doneOrder.length === n;
-    steps.push({
-      type, time, text, why, focus: focus || null,
-      running, runRem: running !== null ? rem[running] : null,
-      queue: queue.slice(),
-      waiting: queue.map(pid => ({ pid, waited: time - byPid[pid].at - (byPid[pid].bt - rem[pid]) })),
-      completed: doneOrder.slice(),
-      notArrived: pending().map(p => p.pid),
-      segCount: closedSegs.length,
-      cur: cur ? { pid: cur.pid, start: cur.start, end: time } : null,
-      rows, finished, avg: finished ? averages(rows) : null
-    });
+  /* ---------- building blocks ---------- */
+  function drawHeader(doc, subtitle, accent) {
+    const { w } = pageSize(doc);
+    doc.setFillColor(...COLOR.dark); doc.rect(0, 0, w, 30, "F");
+    doc.setFillColor(...accent); doc.rect(0, 30, w, 1.6, "F");
+    doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(19);
+    doc.text("CPU Scheduling Simulator", LEFT, 14);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(...COLOR.cyan);
+    doc.text(clean(subtitle), LEFT, 22);
+    doc.setTextColor(203, 213, 225); doc.setFontSize(8);
+    doc.text("Generated " + new Date().toLocaleString(), w - LEFT, 22, { align: "right" });
+    return 40;
   }
 
-  function tick(t) {
-    if (t > time) {
-      if (running !== null) rem[running] -= (t - time);
-      time = t;
-    }
+  function sectionTitle(doc, y, text, accent) {
+    y = ensure(doc, y, 14);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(...COLOR.text);
+    doc.text(clean(text), LEFT, y);
+    doc.setDrawColor(...accent); doc.setLineWidth(0.7); doc.line(LEFT, y + 2, LEFT + WIDTH, y + 2);
+    return y + 9;
   }
 
-  function arrivalWhy(pid) {
-    if (algoKey === "srtf" && running !== null) {
-      return byPid[pid].bt < rem[running]
-        ? pid + " arrives with burst " + byPid[pid].bt + ", which is shorter than " + running + "'s remaining time (" + rem[running] + "). SRTF will preempt " + running + "."
-        : pid + " arrives with burst " + byPid[pid].bt + ", which is not shorter than " + running + "'s remaining time (" + rem[running] + "), so " + running + " keeps the CPU.";
-    }
-    if (isRR) return pid + " joins the end of the ready queue and waits for its turn. Processes that arrive during a time slice are queued before the running process comes back.";
-    if (running !== null) return pid + " is now ready, but " + short + " is non-preemptive, so " + running + " keeps the CPU until it finishes.";
-    return pid + " is ready. The CPU is free, so the scheduler can choose a process now.";
+  function paragraph(doc, y, text, size) {
+    doc.setFont("helvetica", "normal"); doc.setFontSize(size || 10); doc.setTextColor(...COLOR.text);
+    const lines = doc.splitTextToSize(clean(text), WIDTH);
+    const lineH = (size || 10) * 0.5;
+    for (const line of lines) { y = ensure(doc, y, lineH + 1); doc.text(line, LEFT, y); y += lineH; }
+    return y + 3;
   }
 
-  /* Move the clock to time `to`, announcing every arrival on the way */
-  function advance(to) {
-    const arrivals = pending().filter(p => p.at <= to);
-    for (const p of arrivals) {
-      tick(p.at);
-      announced.add(p.pid);
-      queue.push(p.pid);
-      snap("arrive", p.pid + " arrives at time " + p.at + " and enters the ready queue.", arrivalWhy(p.pid), p.pid);
-    }
-    tick(to);
+  function table(doc, y, head, body, accent, extra) {
+    doc.autoTable(Object.assign({
+      startY: y, head: [head], body, theme: "grid",
+      margin: { left: LEFT, right: LEFT, bottom: BOTTOM_MARGIN },
+      headStyles: { fillColor: accent, textColor: [255, 255, 255], halign: "center", fontStyle: "bold" },
+      styles: { fontSize: 9.5, cellPadding: 2.4, halign: "center", lineColor: COLOR.line, lineWidth: 0.2, textColor: COLOR.text },
+      alternateRowStyles: { fillColor: [247, 249, 252] },
+      columnStyles: { 0: { halign: "left", fontStyle: "bold" } }
+    }, extra || {}));
+    return doc.lastAutoTable.finalY + 7;
   }
 
-  function goIdle() {
-    const next = pending()[0];
-    cur = { pid: "IDLE", start: time };
-    running = null;
-    snap("idle", "CPU becomes idle at time " + time + ".",
-      "No process is available in the ready queue. The CPU is idle until the next process arrives (" + next.pid + " at time " + next.at + ").");
-    advance(next.at);
-    closedSegs.push({ pid: "IDLE", start: cur.start, end: time });
-    cur = null;
+  function inputTable(doc, y, procs, accent) {
+    return table(doc, y, ["PID", "Arrival Time (AT)", "Burst Time (BT)", "Priority"],
+      procs.map(p => [p.pid, p.at, p.bt, p.pr]), accent);
   }
 
-  function nonPreemptiveWhy(pick, cands) {
-    if (cands.length === 1) return pick.pid + " is the only process in the ready queue, so it was selected.";
-    const f = {
-      fcfs: p => p.pid + " (AT=" + p.at + ")",
-      sjf: p => p.pid + " (BT=" + p.bt + ")",
-      priority: p => p.pid + " (Priority=" + p.pr + ")"
-    }[algoKey];
-    const tied = cands.filter(c => PRIMARY[algoKey](c) === PRIMARY[algoKey](pick));
-    const names = tied.map(t => t.pid).join(", ");
-    const sameAt = tied.every(t => t.at === tied[0].at);
-    const tieNote = tied.length > 1
-      ? (algoKey === "fcfs" ? " Arrival times were equal, so input order decided."
-        : " " + names + " were tied, so " + (sameAt ? "input order" : "the earlier arrival time") + " decided.")
-      : "";
-    let reason;
-    if (algoKey === "fcfs") reason = pick.pid + " arrived before the other available processes (AT=" + pick.at + "), so it was selected first." + tieNote;
-    else if (algoKey === "sjf") reason = pick.pid + " has the shortest Burst Time (" + pick.bt + ") among the available processes, so it was selected." + tieNote;
-    else reason = pick.pid + " has the highest priority because it has the smallest priority number (" + pick.pr + ")." + tieNote;
-    return "Available: " + cands.map(f).join(", ") + ". " + reason;
+  function resultTable(doc, y, rows, accent) {
+    return table(doc, y, ["PID", "AT", "BT", "CT", "TAT", "WT", "RT"],
+      rows.map(r => [r.pid, r.at, r.bt, r.ct, r.tat, r.wt, r.rt]), accent);
   }
 
-  /* ---- start ---- */
-  snap("init", "Ready to simulate. Press Start or Next Step.", "Nothing has happened yet. The scheduler will make its first decision once a process has arrived.");
-  advance(0);
-
-  if (algoKey === "srtf") {
-    /* Preemptive SJF. After every arrival or completion the scheduler
-       re-decides. The running process wins ties so it is not interrupted
-       needlessly; then earlier arrival; then input order. */
-    while (doneOrder.length < n) {
-      if (running === null && !queue.length) { goIdle(); continue; }
-      const cands = (running !== null ? [running] : []).concat(queue).map(pid => byPid[pid]);
-      const pick = cands.slice().sort((a, b) =>
-        rem[a.pid] - rem[b.pid] || (b.pid === running) - (a.pid === running) || a.at - b.at || a.idx - b.idx)[0];
-      if (pick.pid !== running) {
-        const old = running;
-        if (old !== null) {
-          closedSegs.push({ pid: old, start: cur.start, end: time });
-          cur = null; running = null;
-          queue.push(old);
-          snap("preempt", old + " is preempted at time " + time + " with " + rem[old] + " unit(s) remaining.",
-            pick.pid + " has remaining time " + rem[pick.pid] + ", strictly less than " + old + "'s remaining time " + rem[old] + ". " + old + " returns to the ready queue with its updated remaining time.", old);
+  /* Gantt chart drawn from the real execution segments. Long timelines wrap onto several rows. */
+  function drawGantt(doc, y, segs, colors) {
+    const total = segs.length ? segs[segs.length - 1].end : 0;
+    if (!total) return paragraph(doc, y, "No execution recorded.");
+    const perRow = Math.min(30, total), unit = WIDTH / perRow, rowH = 12;
+    doc.setFont("helvetica", "bold");
+    for (let start = 0; start < total; start += perRow) {
+      y = ensure(doc, y, rowH + 12);
+      const end = Math.min(start + perRow, total);
+      for (const s of segs) {
+        if (s.end <= start || s.start >= end) continue;
+        const a = Math.max(s.start, start), b = Math.min(s.end, end);
+        const x = LEFT + (a - start) * unit, w = (b - a) * unit, idle = s.pid === "IDLE";
+        doc.setFillColor(...(idle ? COLOR.idle : hexToRgb(colors[s.pid] || "#8B5CF6")));
+        doc.rect(x, y, w, rowH, "F");
+        doc.setDrawColor(255, 255, 255); doc.setLineWidth(0.4); doc.rect(x, y, w, rowH, "S");
+        const label = idle ? "Idle" : s.pid;
+        if (w >= (idle ? 9 : 5)) {
+          doc.setTextColor(255, 255, 255); doc.setFontSize(w < 8 ? 6.5 : 9);
+          doc.text(label, x + w / 2, y + rowH / 2 + 1.4, { align: "center" });
         }
-        queue = queue.filter(pid => pid !== pick.pid);
-        running = pick.pid;
-        if (firstStart[pick.pid] === undefined) firstStart[pick.pid] = time;
-        cur = { pid: pick.pid, start: time };
-        const others = cands.filter(c => c.pid !== pick.pid);
-        const tied = others.filter(c => rem[c.pid] === rem[pick.pid]);
-        const why = others.length === 0
-          ? pick.pid + " is the only process available, so it was selected."
-          : "Remaining times: " + cands.map(c => c.pid + " (" + rem[c.pid] + ")").join(", ") + ". " + pick.pid + " has the shortest remaining time (" + rem[pick.pid] + "), so it was selected." +
-            (tied.length ? " " + tied.map(t => t.pid).join(", ") + " had the same remaining time, so the earlier arrival (then input order) decided." : "");
-        snap("select", "CPU " + (old !== null ? "switches to " : "selects ") + pick.pid + " at time " + time + " (remaining " + rem[pick.pid] + ").", why, pick.pid);
+        if (s.start >= start) {
+          doc.setTextColor(...COLOR.muted); doc.setFontSize(7.5); doc.setFont("helvetica", "normal");
+          doc.text(String(a), x, y + rowH + 4.5, { align: "center" });
+          doc.setFont("helvetica", "bold");
+        }
       }
-      const nextArrival = pending().length ? pending()[0].at : Infinity;
-      advance(time + Math.min(rem[running], nextArrival - time));
-      if (rem[running] === 0) {
-        const pid = running;
-        closedSegs.push({ pid, start: cur.start, end: time });
-        cur = null; done[pid] = time; doneOrder.push(pid); running = null;
-        const r = makeRows().find(x => x.pid === pid);
-        snap("complete", pid + " completes at time " + time + ".",
-          "Its remaining time reached 0. CT=" + r.ct + ", TAT=" + r.ct + "-" + r.at + "=" + r.tat + ", WT=" + r.tat + "-" + r.bt + "=" + r.wt + ".", pid);
-      }
+      doc.setTextColor(...COLOR.muted); doc.setFontSize(7.5); doc.setFont("helvetica", "normal");
+      doc.text(String(end), LEFT + (end - start) * unit, y + rowH + 4.5, { align: "center" });
+      doc.setFont("helvetica", "bold");
+      y += rowH + 11;
     }
-  } else if (!isRR) {
-    while (doneOrder.length < n) {
-      if (!queue.length) { goIdle(); continue; }
-      const cands = queue.map(pid => byPid[pid]);
-      const pick = cands.slice().sort(COMPARE[algoKey])[0];
-      queue = queue.filter(pid => pid !== pick.pid);
-      running = pick.pid;
-      firstStart[pick.pid] = time;
-      cur = { pid: pick.pid, start: time };
-      snap("select", "CPU selects " + pick.pid + " and starts executing it at time " + time + " (burst " + pick.bt + ").", nonPreemptiveWhy(pick, cands), pick.pid);
-      advance(time + pick.bt);
-      closedSegs.push({ pid: pick.pid, start: cur.start, end: time });
-      cur = null;
-      done[pick.pid] = time;
-      doneOrder.push(pick.pid);
-      running = null;
-      const r = makeRows().find(x => x.pid === pick.pid);
-      snap("complete", pick.pid + " completes at time " + time + ".",
-        pick.pid + " ran without interruption for its full burst time (" + pick.bt + "). CT=" + r.ct + ", TAT=" + r.ct + "-" + r.at + "=" + r.tat + ", WT=" + r.tat + "-" + r.bt + "=" + r.wt + ".", pick.pid);
-    }
-  } else {
-    while (doneOrder.length < n) {
-      if (!queue.length) { goIdle(); continue; }
-      const pid = queue.shift();
-      const slice = Math.min(quantum, rem[pid]);
-      running = pid;
-      if (firstStart[pid] === undefined) firstStart[pid] = time;
-      cur = { pid, start: time };
-      snap("select", "CPU takes " + pid + " from the front of the ready queue and runs it for " + slice + " time unit(s).",
-        pid + " is at the front of the ready queue, so it gets the CPU next. It may run for at most one time quantum (q=" + quantum + ")" +
-        (rem[pid] < quantum ? " but it needs only " + rem[pid] + "." : "."), pid);
-      advance(time + slice);
-      closedSegs.push({ pid, start: cur.start, end: time });
-      cur = null;
-      if (rem[pid] === 0) {
-        done[pid] = time;
-        doneOrder.push(pid);
-        running = null;
-        const r = makeRows().find(x => x.pid === pid);
-        snap("complete", pid + " completes at time " + time + ".",
-          pid + (slice < quantum ? " needed less than a full quantum, so it finished early and the CPU moves on." : " finished exactly at the end of its time slice.") +
-          " CT=" + r.ct + ", TAT=" + r.ct + "-" + r.at + "=" + r.tat + ", WT=" + r.tat + "-" + r.bt + "=" + r.wt + ".", pid);
-      } else {
-        queue.push(pid);
-        running = null;
-        snap("quantum", "Time quantum expired for " + pid + " at time " + time + ". " + pid + " has " + rem[pid] + " unit(s) left and moves to the end of the ready queue.",
-          pid + " received the CPU for one time quantum. Since it was not completed, it was moved to the end of the ready queue.", pid);
-      }
+    return y;
+  }
+
+  function averageBoxes(doc, y, avg, quantum, accent) {
+    const items = [["Average Waiting Time", two(avg.wt)], ["Average Turnaround Time", two(avg.tat)], ["Average Response Time", two(avg.rt)]];
+    if (quantum !== null && quantum !== undefined) items.push(["Time Quantum", String(quantum)]);
+    const gap = 4, bw = (WIDTH - gap * (items.length - 1)) / items.length, bh = 22;
+    y = ensure(doc, y, bh + 4);
+    items.forEach((it, i) => {
+      const x = LEFT + i * (bw + gap);
+      doc.setFillColor(...COLOR.soft); doc.setDrawColor(...COLOR.line); doc.setLineWidth(0.3);
+      doc.roundedRect(x, y, bw, bh, 2, 2, "FD");
+      doc.setFillColor(...accent); doc.rect(x, y + 2, 1.2, bh - 4, "F");
+      doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...COLOR.muted);
+      doc.text(it[0], x + bw / 2, y + 7, { align: "center" });
+      doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.setTextColor(...COLOR.text);
+      doc.text(it[1], x + bw / 2, y + 16.5, { align: "center" });
+    });
+    return y + bh + 7;
+  }
+
+  /* Gantt + results + averages for one algorithm (used by both reports) */
+  function algorithmBody(doc, y, d, accent) {
+    y = sectionTitle(doc, y, "Gantt Chart", accent);
+    y = drawGantt(doc, y, d.segs, d.colors);
+    y = sectionTitle(doc, y + 2, "Final Calculation Table", accent);
+    y = resultTable(doc, y, d.rows, accent);
+    y = sectionTitle(doc, y, "Averages", accent);
+    y = averageBoxes(doc, y, d.avg, d.key === "rr" ? d.quantum : null, accent);
+    y = ensure(doc, y, 12);
+    doc.setFont("helvetica", "italic"); doc.setFontSize(8.5); doc.setTextColor(...COLOR.muted);
+    doc.text("CT = Completion Time, TAT = CT - AT, WT = TAT - BT, RT = First CPU Start Time - AT", LEFT, y);
+    return y + 6;
+  }
+
+  /* footer with page numbers on every page */
+  function addFooters(doc, label) {
+    const { w, h } = pageSize(doc), n = doc.getNumberOfPages();
+    for (let i = 1; i <= n; i++) {
+      doc.setPage(i);
+      doc.setDrawColor(...COLOR.line); doc.setLineWidth(0.3); doc.line(LEFT, h - 13, w - LEFT, h - 13);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...COLOR.muted);
+      doc.text("CPU Scheduling Simulator - " + clean(label), LEFT, h - 8);
+      doc.text("Page " + i + " of " + n, w - LEFT, h - 8, { align: "right" });
     }
   }
 
-  const last = steps[steps.length - 1];
-  const a = last.avg;
-  snap("finish", "All processes completed at time " + time + ".",
-    "Simulation finished. Average WT = " + a.wt.toFixed(2) + ", average TAT = " + a.tat.toFixed(2) + ", average RT = " + a.rt.toFixed(2) + ".");
-  return { algo: algoKey, steps, segs: closedSegs, final: steps[steps.length - 1] };
-}
+  /* ---------- report 1: ONE algorithm (chosen by the button that was clicked) ---------- */
+  function buildAlgorithmReport(key) {
+    if (!window.CPUReportData || !CPUReportData.hasProcs()) throw new Error("Add processes (or press Load Sample Data) first.");
+    if (!FILE_NAME[key]) throw new Error("Unknown algorithm: " + key);
+    const d = CPUReportData.forAlgorithm(key);
+    const accent = hexToRgb(d.algo.color);
+    const doc = newDoc();
+    let y = drawHeader(doc, "Simulation Report - " + d.algo.label, accent);
 
-/* Allow Node.js testing without a browser */
-if (typeof module !== "undefined") module.exports = { simulate, ALGOS, ALGO_ORDER };
+    y = sectionTitle(doc, y, "Algorithm", accent);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(...accent);
+    doc.text(clean(d.algo.label), LEFT, y); y += 5.5;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...COLOR.muted);
+    doc.text(clean(d.algo.name + " | " + d.algo.type + " scheduling"), LEFT, y); y += 5;
+    y = paragraph(doc, y, d.algo.desc, 9.5);
+    if (d.key === "rr") {
+      doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...COLOR.text);
+      doc.text("Time Quantum: " + d.quantum, LEFT, y); y += 8;
+    }
+    y = sectionTitle(doc, y, "Input Processes", accent);
+    y = inputTable(doc, y, d.procs, accent);
+    y = algorithmBody(doc, y, d, accent);
 
-/* =====================================================================
-   PART 2 - USER INTERFACE
-   ===================================================================== */
-if (typeof document !== "undefined") {
-
-const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmt = v => (v === null || v === undefined ? "-" : (Number.isInteger(v) ? String(v) : v.toFixed(2)));
-const PALETTE = ["#8B5CF6", "#3B82F6", "#06B6D4", "#16A34A", "#E11D48", "#DB2777", "#DC2626", "#0D9488", "#65A30D", "#0EA5E9", "#4F46E5", "#C026D3", "#0891B2", "#B45309", "#7C3AED"];
-const SPEEDS = { slow: 1500, normal: 800, fast: 250 };
-const MAX_PROCESSES = 15, MAX_TIME = 1000;
-const SAMPLE = [
-  { pid: "P1", at: 0, bt: 7, pr: 2 },
-  { pid: "P2", at: 2, bt: 4, pr: 1 },
-  { pid: "P3", at: 4, bt: 1, pr: 3 },
-  { pid: "P4", at: 5, bt: 4, pr: 2 }
-];
-
-const state = {
-  procs: [], algo: "fcfs", quantum: 2, sims: {},
-  selectedPid: null, editingPid: null, explainPid: null,
-  playing: false, timer: null, compareOn: false, charts: {}
-};
-
-/* ---------- helpers ---------- */
-const procColor = pid => {
-  const i = state.procs.findIndex(p => p.pid === pid);
-  return PALETTE[(i < 0 ? 0 : i) % PALETTE.length];
-};
-
-function getSim() {
-  if (!state.procs.length) return null;
-  if (!state.sims[state.algo]) {
-    state.sims[state.algo] = { run: simulate(state.algo, state.procs, state.quantum), idx: 0 };
-  }
-  return state.sims[state.algo];
-}
-
-function stopTimer() {
-  state.playing = false;
-  clearTimeout(state.timer);
-}
-
-/* Called whenever the dataset or quantum changes */
-function dataChanged() {
-  stopTimer();
-  state.sims = {};
-  if (state.explainPid && !state.procs.some(p => p.pid === state.explainPid)) state.explainPid = null;
-  renderAll();
-  if (state.compareOn) renderCompare();
-}
-
-/* ---------- process form ---------- */
-function setMsg(text, kind) {
-  const m = $("formMsg");
-  m.textContent = text || "";
-  m.className = "msg" + (kind ? " " + kind : "");
-}
-
-function readForm() {
-  const pid = $("fPid").value.trim();
-  const at = $("fAt").value.trim(), bt = $("fBt").value.trim(), pr = $("fPr").value.trim();
-  if (!pid || !at || !bt || !pr) return { error: "Please fill in all four fields: Process ID, Arrival Time, Burst Time and Priority." };
-  if (!/^[A-Za-z0-9_-]+$/.test(pid)) return { error: "Process ID may only contain letters, numbers, underscore and hyphen." };
-  if (state.procs.some(p => p.pid.toLowerCase() === pid.toLowerCase() && p.pid !== state.editingPid)) return { error: "Process ID \"" + pid + "\" already exists. Each Process ID must be unique." };
-  if (!/^\d+$/.test(at)) return { error: "Arrival Time must be a non-negative whole number (0, 1, 2, ...)." };
-  if (!/^[1-9]\d*$/.test(bt)) return { error: "Burst Time must be a positive whole number (1, 2, 3, ...)." };
-  if (!/^-?\d+$/.test(pr)) return { error: "Priority must be a whole number." };
-  if (+at > MAX_TIME || +bt > MAX_TIME) return { error: "Arrival Time and Burst Time can be at most " + MAX_TIME + " in this simulator." };
-  return { value: { pid, at: +at, bt: +bt, pr: +pr } };
-}
-
-function clearForm() {
-  ["fPid", "fAt", "fBt", "fPr"].forEach(id => { $(id).value = ""; });
-  $("btnAdd").textContent = "Add Process";
-  state.editingPid = null;
-}
-
-function addOrSave() {
-  const r = readForm();
-  if (r.error) return setMsg(r.error, "error");
-  if (state.editingPid) {
-    const i = state.procs.findIndex(p => p.pid === state.editingPid);
-    state.procs[i] = r.value;
-    state.selectedPid = r.value.pid;
-    setMsg("Process " + r.value.pid + " updated.", "ok");
-  } else {
-    if (state.procs.length >= MAX_PROCESSES) return setMsg("You can add at most " + MAX_PROCESSES + " processes.", "error");
-    state.procs.push(r.value);
-    setMsg("Process " + r.value.pid + " added.", "ok");
-  }
-  clearForm();
-  dataChanged();
-}
-
-function startEdit() {
-  const p = state.procs.find(x => x.pid === state.selectedPid);
-  if (!p) return setMsg("Click a row in the process table first, then press Edit Process.", "error");
-  state.editingPid = p.pid;
-  $("fPid").value = p.pid; $("fAt").value = p.at; $("fBt").value = p.bt; $("fPr").value = p.pr;
-  $("btnAdd").textContent = "Save Changes";
-  setMsg("Editing " + p.pid + ". Change the values and press Save Changes.", "ok");
-}
-
-function deleteSelected() {
-  const p = state.procs.find(x => x.pid === state.selectedPid);
-  if (!p) return setMsg("Click a row in the process table first, then press Delete Process.", "error");
-  state.procs = state.procs.filter(x => x.pid !== p.pid);
-  state.selectedPid = null;
-  if (state.editingPid === p.pid) clearForm();
-  setMsg("Process " + p.pid + " deleted.", "ok");
-  dataChanged();
-}
-
-function readQuantum() {
-  const v = $("quantum").value.trim();
-  if (!/^[1-9]\d*$/.test(v) || +v > MAX_TIME) {
-    setMsg("Time Quantum must be a positive whole number (at most " + MAX_TIME + ").", "error");
-    $("quantum").value = state.quantum;
-    return;
-  }
-  state.quantum = +v;
-  setMsg("Time quantum set to " + v + ".", "ok");
-  dataChanged();
-}
-
-/* ---------- render: process table, cards, dashboard ---------- */
-function renderProcTable() {
-  let h = "<thead><tr><th>PID</th><th>AT</th><th>BT</th><th>Priority</th></tr></thead><tbody>";
-  if (!state.procs.length) h += '<tr><td colspan="4" class="na">No processes yet. Add one or load the sample data.</td></tr>';
-  state.procs.forEach(p => {
-    h += '<tr class="clickable' + (p.pid === state.selectedPid ? " sel" : "") + '" data-pid="' + esc(p.pid) + '">' +
-      '<td><span class="dot" style="background:' + procColor(p.pid) + '"></span>' + esc(p.pid) + "</td><td>" + p.at + "</td><td>" + p.bt + "</td><td>" + p.pr + "</td></tr>";
-  });
-  $("procTable").innerHTML = h + "</tbody>";
-}
-
-function renderCards() {
-  $("algoCards").innerHTML = ALGO_ORDER.map(k => {
-    const a = ALGOS[k];
-    return '<button class="algo-card' + (k === state.algo ? " active" : "") + '" data-algo="' + k + '" style="--c:' + a.color + '">' +
-      "<h3>" + a.label + '</h3><span class="tag">' + a.type + " Scheduling</span><p>" + a.desc + "</p></button>";
-  }).join("");
-}
-
-function renderBanner() {
-  const a = ALGOS[state.algo];
-  $("algoBanner").innerHTML = "<strong>" + a.label + " - " + a.name + "</strong><p>" + a.desc +
-    (state.algo === "rr" ? " Current time quantum: " + state.quantum + "." : "") + "</p>";
-  document.documentElement.style.setProperty("--accent-now", a.color);
-}
-
-/* ---------- render: Gantt ---------- */
-function ganttHTML(segs, cur, colorFn) {
-  const all = segs.slice();
-  if (cur) all.push({ pid: cur.pid, start: cur.start, end: cur.end, live: true });
-  if (!all.length) return '<p class="empty">The Gantt chart will build here, block by block, as the simulation runs.</p>';
-  return '<div class="gantt">' + all.map((s, i) => {
-    const dur = s.end - s.start;
-    const w = Math.min(420, Math.max(46, dur * 22));
-    const idle = s.pid === "IDLE";
-    return '<div class="seg" style="width:' + w + 'px"><div class="blk' + (idle ? " idle" : "") + (s.live ? " live" : "") +
-      '" style="background:' + (idle ? "" : colorFn(s.pid)) + '" title="' + (idle ? "CPU Idle" : esc(s.pid)) + ": " + s.start + " to " + s.end + '">' +
-      (idle ? "Idle" : esc(s.pid)) + '</div><span class="t0">' + s.start + "</span>" +
-      (i === all.length - 1 ? '<span class="t1">' + s.end + "</span>" : "") + "</div>";
-  }).join("") + "</div>";
-}
-
-/* ---------- render: calculation table ---------- */
-const STATUS_COLOR = { running: "var(--blue)", ready: "var(--orange)", done: "var(--green)", notarr: "var(--grey)" };
-
-function calcTableHTML(rows, avg, selectable, showRem) {
-  const remTh = showRem ? "<th>Remaining BT</th>" : "";
-  let h = '<table class="tbl"><thead><tr><th>PID</th><th>AT</th><th>BT</th>' + remTh + '<th>Priority</th><th>CT</th><th>TAT</th><th>WT</th><th>RT</th></tr></thead><tbody>';
-  rows.forEach(r => {
-    const c = v => (v === null ? '<td class="na">-</td>' : "<td>" + v + "</td>");
-    h += "<tr" + (selectable ? ' class="clickable' + (r.pid === state.explainPid ? " sel" : "") + '" data-pid="' + esc(r.pid) + '"' : "") + '><td><span class="dot" style="background:' + STATUS_COLOR[r.status] + '"></span>' +
-      esc(r.pid) + "</td><td>" + r.at + "</td><td>" + r.bt + "</td>" + (showRem ? "<td>" + r.rem + "</td>" : "") + "<td>" + r.pr + "</td>" + c(r.ct) + c(r.tat) + c(r.wt) + c(r.rt) + "</tr>";
-  });
-  if (avg) h += '<tr class="avg"><td>Average</td><td colspan="' + (showRem ? 5 : 4) + '"></td><td>' + avg.tat.toFixed(2) + "</td><td>" + avg.wt.toFixed(2) + "</td><td>" + avg.rt.toFixed(2) + "</td></tr>";
-  return h + "</tbody></table>";
-}
-
-function explainHTML(row) {
-  if (!row) return '<p class="pending">Select a process in the calculation table to see how its values are worked out.</p>';
-  let h = "<p><strong>" + esc(row.pid) + "</strong></p><code>AT = " + row.at + "<br>BT = " + row.bt + "</code>";
-  if (row.ct === null) {
-    h += '<p class="pending">' + (row.fs === null
-      ? "This process has not started yet, so RT, CT, TAT and WT are not available."
-      : "This process has started but not finished. CT, TAT and WT appear when it completes.") + "</p>";
-  }
-  if (row.fs !== null) h += "<code>RT = First Start Time - AT<br>RT = " + row.fs + " - " + row.at + " = " + row.rt + "</code>";
-  if (row.ct !== null) {
-    h += "<code>CT = " + row.ct + "</code><code>TAT = CT - AT<br>TAT = " + row.ct + " - " + row.at + " = " + row.tat + "</code>" +
-      "<code>WT = TAT - BT<br>WT = " + row.tat + " - " + row.bt + " = " + row.wt + "</code>";
-  }
-  return h;
-}
-
-/* ---------- render: live simulation ---------- */
-function chip(pid, cls, extra, moved) {
-  return '<span class="chip ' + cls + (moved ? " moved" : "") + '">' + esc(pid) + (extra ? "<small>" + extra + "</small>" : "") + "</span>";
-}
-
-function renderSim() {
-  const sim = getSim();
-  const step = sim ? sim.run.steps[sim.idx] : null;
-  const a = ALGOS[state.algo];
-
-  /* dashboard */
-  $("dTotal").textContent = state.procs.length;
-  $("dAlgo").textContent = a.short;
-  $("dAlgo").style.color = a.color;
-  $("dTime").textContent = step ? step.time : 0;
-  $("dRunning").textContent = step && step.running ? step.running : "Idle";
-  $("dWT").textContent = step && step.avg ? step.avg.wt.toFixed(2) : "-";
-  $("dTAT").textContent = step && step.avg ? step.avg.tat.toFixed(2) : "-";
-
-  if (!sim) {
-    $("cpuPanel").innerHTML = '<p class="empty">Add processes or press Load Sample Data to begin.</p>';
-    $("whyPanel").innerHTML = '<p class="empty">Explanations will appear here after each scheduling decision.</p>';
-    $("eventLog").innerHTML = "";
-    $("ganttBox").innerHTML = ganttHTML([], null, procColor);
-    $("calcBox").innerHTML = '<p class="empty">No processes yet.</p>';
-    $("explainBox").innerHTML = explainHTML(null);
-    $("progressBar").style.width = "0";
-    updateControls();
-    return;
+    addFooters(doc, d.algo.short + " Report");
+    const fileName = FILE_NAME[d.key] + "_Report.pdf";
+    doc.save(fileName);
+    return fileName;
   }
 
-  /* CPU panel */
-  const run = step.running;
-  const runRow = run ? step.rows.find(r => r.pid === run) : null;
-  let cpu = '<div class="cpu-box' + (run ? " busy" : "") + '"><span class="cpu-label">CPU</span>' +
-    (run ? chip(run, "running", "") + '<span class="cpu-info">Remaining burst: ' + step.runRem + " of " + runRow.bt + "</span>"
-      : (step.finished ? '<span class="cpu-info">All processes are done.</span>' : chip("Idle", "notarr", "") + '<span class="cpu-info">No process is using the CPU right now.</span>')) +
-    '</div><div class="group"><div class="group-title">Ready queue (front on the left, back on the right)</div><div class="chips">' +
-    (step.queue.length ? step.queue.map(pid => chip(pid, "ready", "", (step.type === "quantum" || step.type === "preempt") && pid === step.focus)).join("") : '<span class="queue-end">empty</span>') +
-    '</div></div><div class="group"><div class="group-title">Waiting processes (time waited so far)</div><div class="chips">' +
-    (step.waiting.length ? step.waiting.map(w => chip(w.pid, "ready", "waited " + w.waited)).join("") : '<span class="queue-end">none</span>') +
-    '</div></div><div class="group"><div class="group-title">Completed processes</div><div class="chips">' +
-    (step.completed.length ? step.completed.map(pid => chip(pid, "done", "")).join("") : '<span class="queue-end">none</span>') +
-    '</div></div><div class="group"><div class="group-title">Not yet arrived</div><div class="chips">' +
-    (step.notArrived.length ? step.notArrived.map(pid => chip(pid, "notarr", "AT " + step.rows.find(r => r.pid === pid).at)).join("") : '<span class="queue-end">none</span>') + "</div></div>";
-  $("cpuPanel").innerHTML = cpu;
-
-  /* why + log */
-  $("whyPanel").innerHTML = '<div class="evt">' + esc(step.text) + "</div><div>" + esc(step.why) + "</div>";
-  const recent = sim.run.steps.slice(Math.max(1, sim.idx - 5), sim.idx + 1).reverse();
-  $("eventLog").innerHTML = sim.idx === 0 ? "" : recent.map(s => "<li>t=" + s.time + ": " + esc(s.text) + "</li>").join("");
-
-  /* Gantt - only the segments that exist at this step */
-  const box = $("ganttBox");
-  box.innerHTML = ganttHTML(sim.run.segs.slice(0, step.segCount), step.cur, procColor);
-  box.scrollLeft = box.scrollWidth;
-
-  /* calculation table + explanation */
-  $("calcBox").innerHTML = calcTableHTML(step.rows, step.avg, true, state.algo === "srtf") +
-    (step.avg ? '<p class="hint">Average TAT = ' + step.avg.tat.toFixed(2) + ", Average WT = " + step.avg.wt.toFixed(2) + ", Average RT = " + step.avg.rt.toFixed(2) + "</p>" : "");
-  $("explainBox").innerHTML = explainHTML(step.rows.find(r => r.pid === state.explainPid));
-
-  $("progressBar").style.width = (sim.idx / (sim.run.steps.length - 1) * 100) + "%";
-  updateControls();
-}
-
-function updateControls() {
-  const sim = getSim();
-  const has = !!sim;
-  const atStart = has && sim.idx === 0;
-  const atEnd = has && sim.idx === sim.run.steps.length - 1;
-  $("btnStart").disabled = !(has && !state.playing && atStart);
-  $("btnPause").disabled = !state.playing;
-  $("btnResume").disabled = !(has && !state.playing && !atStart && !atEnd);
-  $("btnNext").disabled = !(has && !state.playing && !atEnd);
-  $("btnReset").disabled = !(has && (sim.idx > 0 || state.playing));
-  $("btnCompare").disabled = !has;
-}
-
-function renderAll() {
-  renderProcTable();
-  renderCards();
-  renderBanner();
-  renderSim();
-}
-
-/* ---------- playback ---------- */
-function nextStep() {
-  const sim = getSim();
-  if (sim && sim.idx < sim.run.steps.length - 1) sim.idx++;
-  renderSim();
-}
-
-function schedule() {
-  clearTimeout(state.timer);
-  state.timer = setTimeout(() => {
-    const sim = getSim();
-    if (!state.playing || !sim) return;
-    nextStep();
-    if (sim.idx >= sim.run.steps.length - 1) { state.playing = false; updateControls(); }
-    else schedule();
-  }, SPEEDS[$("speed").value]);
-}
-
-function play() {
-  if (!getSim()) return;
-  state.playing = true;
-  updateControls();
-  schedule();
-}
-
-function resetSim() {
-  stopTimer();
-  const sim = getSim();
-  if (sim) sim.idx = 0;
-  renderSim();
-}
-
-/* ---------- compare all ---------- */
-function winners(results, metric) {
-  const vals = ALGO_ORDER.map(k => results[k].final.avg[metric]);
-  const min = Math.min.apply(null, vals);
-  return ALGO_ORDER.filter((k, i) => Math.abs(vals[i] - min) < 1e-9);
-}
-
-function buildConclusion(results) {
-  const metrics = [["wt", "average waiting time"], ["tat", "average turnaround time"], ["rt", "average response time"]];
-  const parts = metrics.map(([m, name]) => {
-    const w = winners(results, m);
-    const v = results[w[0]].final.avg[m].toFixed(2);
-    if (w.length === ALGO_ORDER.length) return "all " + ALGO_ORDER.length + " algorithms tie for " + name + " (" + v + ")";
-    if (w.length > 1) return w.map(k => ALGOS[k].short).join(" and ") + " tie for the lowest " + name + " (" + v + ")";
-    return ALGOS[w[0]].short + " gives the lowest " + name + " (" + v + ")";
-  });
-  const sj = results.sjf.final.avg.wt, sr = results.srtf.final.avg.wt;
-  const srtfNote = Math.abs(sj - sr) < 1e-9
-    ? "On this dataset SRTF and SJF have the same average waiting time (" + sr.toFixed(2) + ")."
-    : "On this dataset SRTF's average waiting time (" + sr.toFixed(2) + ") is " + (sr < sj ? "lower" : "higher") + " than SJF's (" + sj.toFixed(2) + ").";
-  return "<p>According to the current process dataset (" + state.procs.length + " process" + (state.procs.length > 1 ? "es" : "") +
-    ", Round Robin time quantum = " + state.quantum + "), " + parts.join("; ") + ".</p>" +
-    "<p>Round Robin shares the CPU in fixed time slices, so processes get their first turn early. That usually helps response time and fairness in interactive systems, but it can raise waiting and turnaround time and adds context switches.</p>" +
-    "<p>" + srtfNote + " SRTF is the preemptive version of SJF: it can switch away from a running process whenever a process with a shorter remaining time arrives. That often helps short jobs, but it causes more context switches and long jobs can starve.</p>" +
-    "<p>SJF tends to give a low average waiting time among non-preemptive methods, but long jobs may wait a long time. FCFS is simple and fair by arrival order, but a long job can delay everyone behind it. Priority scheduling suits systems where some tasks matter more, but low-priority processes can starve.</p>" +
-    "<p>Different algorithms suit different scheduling goals, so no single algorithm is best for every dataset. Change the processes or the quantum and the result will change.</p>";
-}
-
-function drawChart(id, metric, title, results) {
-  const canvas = $(id);
-  if (typeof Chart === "undefined") {
-    canvas.style.display = "none";
-    if (!canvas.parentNode.querySelector(".empty")) canvas.parentNode.insertAdjacentHTML("beforeend", '<p class="empty">Chart.js could not load. Check your internet connection and refresh.</p>');
-    return;
+  /* ---------- report 2: all five algorithms ---------- */
+  function winnersOf(all, metric) {
+    const min = Math.min.apply(null, all.map(d => d.avg[metric]));
+    return all.filter(d => Math.abs(d.avg[metric] - min) < 1e-9).map(d => d.key);
   }
-  if (state.charts[id]) state.charts[id].destroy();
-  state.charts[id] = new Chart(canvas, {
-    type: "bar",
-    data: {
-      labels: ALGO_ORDER.map(k => ALGOS[k].short),
-      datasets: [{ label: title, data: ALGO_ORDER.map(k => +results[k].final.avg[metric].toFixed(2)), backgroundColor: ALGO_ORDER.map(k => ALGOS[k].color), borderRadius: 8 }]
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        y: { beginAtZero: true, ticks: { color: "#94A3B8" }, grid: { color: "#263046" }, title: { display: true, text: "Time units", color: "#94A3B8" } },
-        x: { ticks: { color: "#F8FAFC" }, grid: { display: false } }
+
+  function drawBars(doc, y, title, all, metric) {
+    const max = Math.max.apply(null, all.map(d => d.avg[metric])), best = winnersOf(all, metric);
+    y = ensure(doc, y, 10 + all.length * 8);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...COLOR.text);
+    doc.text(title, LEFT, y); y += 5;
+    for (const d of all) {
+      const len = max > 0 ? (d.avg[metric] / max) * 100 : 0;
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...COLOR.text);
+      doc.text(clean(d.algo.short), LEFT, y + 4.2);
+      doc.setFillColor(...hexToRgb(d.algo.color)); doc.rect(LEFT + 32, y, Math.max(len, 0.5), 5.5, "F");
+      doc.setFont("helvetica", best.includes(d.key) ? "bold" : "normal");
+      doc.text(two(d.avg[metric]) + (best.includes(d.key) ? "  (best)" : ""), LEFT + 36 + len, y + 4.2);
+      y += 8;
+    }
+    return y + 3;
+  }
+
+  function buildComparisonReport() {
+    if (!window.CPUReportData || !CPUReportData.hasProcs()) throw new Error("Add processes (or press Load Sample Data) first.");
+    const all = CPUReportData.all();
+    const doc = newDoc();
+    let y = drawHeader(doc, "Algorithm Comparison Report", COLOR.purple);
+
+    y = sectionTitle(doc, y, "Input Dataset (same for all five algorithms)", COLOR.purple);
+    y = inputTable(doc, y, all[0].procs, COLOR.purple);
+    y = paragraph(doc, y - 2, "Round Robin time quantum: " + all[0].quantum, 10);
+
+    y = sectionTitle(doc, y, "Comparison Table", COLOR.purple);
+    const wins = {};
+    METRICS.forEach(([m]) => { wins[m] = winnersOf(all, m); });
+    const body = all.map(d => [d.algo.label, d.algo.type, two(d.avg.wt), two(d.avg.tat), two(d.avg.rt)]);
+    const bestRow = ["Best", ""].concat(METRICS.map(([m]) =>
+      wins[m].length === all.length ? "Tie: all " + all.length
+        : wins[m].length > 1 ? "Tie: " + wins[m].map(k => all.find(d => d.key === k).algo.short).join(", ")
+        : all.find(d => d.key === wins[m][0]).algo.short));
+    body.push(bestRow);
+    y = table(doc, y, ["Algorithm", "Scheduling Type", "Average WT", "Average TAT", "Average RT"], body, COLOR.purple, {
+      columnStyles: { 0: { halign: "left", fontStyle: "bold", cellWidth: 62 } },
+      didParseCell: data => {
+        if (data.section !== "body") return;
+        const isBestRow = data.row.index === all.length;
+        if (isBestRow) { data.cell.styles.fontStyle = "bold"; data.cell.styles.textColor = COLOR.bestText; data.cell.styles.fillColor = COLOR.soft; return; }
+        const metric = ["wt", "tat", "rt"][data.column.index - 2];
+        if (metric && wins[metric].includes(all[data.row.index].key)) {
+          data.cell.styles.fillColor = COLOR.bestFill; data.cell.styles.textColor = COLOR.bestText; data.cell.styles.fontStyle = "bold";
+        }
       }
+    });
+
+    y = sectionTitle(doc, y, "Comparison Graphs", COLOR.purple);
+    METRICS.forEach(([m, title]) => { y = drawBars(doc, y, title, all, m); });
+
+    y = sectionTitle(doc, y, "Conclusion", COLOR.purple);
+    CPUReportData.conclusionText().split(/\n\s*\n/).forEach(p => { if (p.trim()) y = paragraph(doc, y, p.trim(), 9.5); });
+
+    all.forEach(d => {
+      const accent = hexToRgb(d.algo.color);
+      doc.addPage();
+      let py = TOP;
+      doc.setFillColor(...accent); doc.roundedRect(LEFT, py - 6, WIDTH, 12, 2, 2, "F");
+      doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(255, 255, 255);
+      doc.text(clean(d.algo.label), LEFT + 4, py + 2);
+      py += 14;
+      if (d.key === "rr") { doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...COLOR.text); doc.text("Time Quantum: " + d.quantum, LEFT, py); py += 7; }
+      algorithmBody(doc, py, d, accent);
+    });
+
+    addFooters(doc, "Comparison Report");
+    doc.save("CPU_Scheduling_Comparison.pdf");
+    return "CPU_Scheduling_Comparison.pdf";
+  }
+
+  /* ---------- button wiring (event delegation) ----------
+     One click listener on the whole page. It catches every button that has
+     data-pdf-algo or data-pdf-compare, even buttons inside sections that
+     start hidden or are re-rendered later. */
+  function showMessage(btn, text, kind) {
+    /* use the message span next to the button; fall back to #reportMsg */
+    const bar = btn.closest(".report-bar");
+    const msg = (bar && bar.querySelector(".msg")) || document.getElementById("reportMsg");
+    if (msg) { msg.textContent = text; msg.className = "msg " + kind; }
+  }
+
+  document.addEventListener("click", function (e) {
+    const btn = e.target.closest("[data-pdf-algo], [data-pdf-compare]");
+    if (!btn) return;
+    try {
+      const name = btn.hasAttribute("data-pdf-compare")
+        ? buildComparisonReport()
+        : buildAlgorithmReport(btn.getAttribute("data-pdf-algo"));
+      showMessage(btn, "Downloaded " + name + ".", "ok");
+    } catch (err) {
+      showMessage(btn, "Could not create the PDF: " + err.message, "error");
+      if (window.console) console.error(err);
     }
   });
-}
-
-function renderCompare() {
-  if (!state.procs.length) {
-    $("compareOut").hidden = true;
-    return;
-  }
-  const results = {};
-  ALGO_ORDER.forEach(k => { results[k] = simulate(k, state.procs, state.quantum); });
-  $("compareOut").hidden = false;
-  $("compareHint").textContent = "All " + ALGO_ORDER.length + " algorithms ran on the same " + state.procs.length + " process(es). Round Robin time quantum = " + state.quantum + ".";
-
-  const metrics = ["wt", "tat", "rt"];
-  const win = {};
-  metrics.forEach(m => { win[m] = winners(results, m); });
-  let t = '<table class="tbl"><thead><tr><th>Algorithm</th><th>Scheduling Type</th><th>Average WT</th><th>Average TAT</th><th>Average RT</th></tr></thead><tbody>';
-  ALGO_ORDER.forEach(k => {
-    const a = ALGOS[k];
-    t += '<tr><td><span class="dot" style="background:' + a.color + '"></span>' + a.label + "</td><td>" + a.type + "</td>" +
-      metrics.map(m => '<td class="' + (win[m].includes(k) ? "best" : "") + '">' + results[k].final.avg[m].toFixed(2) + "</td>").join("") + "</tr>";
-  });
-  t += '<tr class="best-row"><td>Best</td><td></td>' + metrics.map(m =>
-    "<td>" + (win[m].length === ALGO_ORDER.length ? "Tie: all " + ALGO_ORDER.length : win[m].length > 1 ? "Tie: " + win[m].map(k => ALGOS[k].short).join(", ") : ALGOS[win[m][0]].short) + "</td>").join("") + "</tr></tbody></table>";
-  $("cmpTable").innerHTML = t;
-
-  drawChart("chWT", "wt", "Average Waiting Time", results);
-  drawChart("chTAT", "tat", "Average Turnaround Time", results);
-  drawChart("chRT", "rt", "Average Response Time", results);
-  $("conclusion").innerHTML = buildConclusion(results);
-
-  $("cmpDetails").innerHTML = '<div class="cmp-detail">' + ALGO_ORDER.map(k => {
-    const a = ALGOS[k], f = results[k].final;
-    return '<div class="card" style="border-top:4px solid ' + a.color + '"><h3>' + a.label + "</h3>" +
-      '<div class="gantt-scroll">' + ganttHTML(results[k].segs, null, procColor) + "</div>" +
-      '<div class="table-wrap">' + calcTableHTML(f.rows, f.avg, false, k === "srtf") + "</div></div>";
-  }).join("") + "</div>";
-}
-
-/* ---------- learning content ---------- */
-const EX_TABLE = '<div class="mini table-wrap"><table class="tbl"><thead><tr><th>PID</th><th>AT</th><th>BT</th><th>CT</th><th>TAT</th><th>WT</th><th>RT</th></tr></thead><tbody>' +
-  "<tr><td>P1</td><td>0</td><td>3</td><td>3</td><td>3</td><td>0</td><td>0</td></tr>" +
-  "<tr><td>P2</td><td>1</td><td>2</td><td>5</td><td>4</td><td>2</td><td>2</td></tr></tbody></table></div>";
-const EX_GANTT = '<div class="mini">' + ganttHTML([{ pid: "P1", start: 0, end: 3 }, { pid: "P2", start: 3, end: 5 }], null, p => (p === "P1" ? "#8B5CF6" : "#3B82F6")) + "</div>";
-const EX_IDLE = '<div class="mini">' + ganttHTML([{ pid: "P1", start: 0, end: 2 }, { pid: "IDLE", start: 2, end: 5 }, { pid: "P2", start: 5, end: 7 }], null, p => (p === "P1" ? "#8B5CF6" : "#3B82F6")) + "</div>";
-const EX_SRTF = '<div class="mini">' + ganttHTML([{ pid: "P1", start: 0, end: 2 }, { pid: "P2", start: 2, end: 4 }, { pid: "P1", start: 4, end: 7 }], null, p => (p === "P1" ? "#8B5CF6" : "#3B82F6")) + "<p class=\"hint\">P1 (burst 5) is preempted at time 2 when P2 (burst 2) arrives. P1 then finishes with its remaining 3 units.</p></div>";
-const EX_QUEUE = '<div class="chips" style="margin:8px 0">' + chip("P2", "ready", "") + chip("P3", "ready", "") + chip("P4", "ready", "") + '<span class="queue-end">&larr; next to run is on the left</span></div>';
-
-const LEARN = [
-  ["1. What is a process?", "A process is a program that is currently running, such as a browser tab or a music player. The operating system gives every process a Process ID (PID) so it can keep track of it."],
-  ["2. What is CPU scheduling?", "A CPU core can run only one process at a time, but many processes want it. CPU scheduling is the operating system's way of deciding which process uses the CPU next, and for how long."],
-  ["3. What is a ready queue?", "The ready queue is a waiting line of processes that have arrived and are ready to run, but are waiting for the CPU." + EX_QUEUE],
-  ["4. What is Arrival Time (AT)?", "The time at which a process enters the system and becomes ready. If P2 arrives at time 1, then AT = 1." + EX_TABLE],
-  ["5. What is Burst Time (BT)?", "The total CPU time a process needs to finish. A process with BT = 3 needs 3 time units on the CPU."],
-  ["6. What is Completion Time (CT)?", "The clock time at which a process finishes. In the table above, P2 finishes at time 5, so CT = 5."],
-  ["7. What is Turnaround Time (TAT)?", "The total time from arrival to completion.<span class=\"formula\">TAT = CT - AT</span>Example: P2 has TAT = 5 - 1 = 4."],
-  ["8. What is Waiting Time (WT)?", "The time a process spent waiting in the ready queue instead of running.<span class=\"formula\">WT = TAT - BT</span>Example: P2 has WT = 4 - 2 = 2."],
-  ["9. What is Response Time (RT)?", "How long a process waits before it gets the CPU for the first time.<span class=\"formula\">RT = First CPU Start Time - AT</span>Example: P2 first runs at time 3, so RT = 3 - 1 = 2."],
-  ["10. What is a Gantt Chart?", "A timeline bar that shows which process used the CPU and when. Each block is one stretch of CPU time, and the numbers below mark when it started and ended." + EX_GANTT],
-  ["11. What is Preemptive Scheduling?", "The operating system may interrupt a running process and give the CPU to another one. Round Robin does this when a time quantum ends."],
-  ["12. What is Non-Preemptive Scheduling?", "Once a process starts running, it keeps the CPU until it finishes. FCFS, SJF and Non-Preemptive Priority work this way."],
-  ["13. What is Time Quantum?", "In Round Robin, the maximum time a process may use the CPU in one turn. With quantum 2, a process with BT = 5 runs 2, then waits at the back of the queue, runs 2 more, waits again, then runs its last 1 unit."],
-  ["14. What is CPU Idle Time?", "Time during which no process is ready, so the CPU does nothing. It appears in the Gantt chart as an Idle block, for example when the next process arrives later than the current one finishes." + EX_IDLE],
-  ["15. What is SRTF?", "Shortest Remaining Time First is the preemptive version of SJF. Whenever a new process arrives, the scheduler compares its burst time with the running process's <em>remaining</em> time. If the new one is strictly shorter, the CPU switches to it and the old process waits with its remaining time. SJF never switches; SRTF can." + EX_SRTF]
-];
-
-const ASSUMPTIONS = [
-  "A smaller priority number means a higher priority.",
-  "Processes with equal Arrival Time follow input order.",
-  "SJF uses Burst Time to select the next available process.",
-  "SJF is non-preemptive, not SRTF.",
-  "Priority Scheduling is non-preemptive.",
-  "SRTF is preemptive: a running process is interrupted only when a newly available process has a strictly smaller remaining time. If remaining times tie, the running process continues; otherwise the earlier arrival, then input order, wins.",
-  "FCFS is based on Arrival Time and is not priority-based.",
-  "Round Robin uses a user-defined Time Quantum. Processes that arrive during a time slice (or exactly when it ends) are queued before the unfinished running process returns to the queue.",
-  "Response Time is the first CPU start time minus Arrival Time.",
-  "Waiting Time = Turnaround Time - Burst Time.",
-  "Turnaround Time = Completion Time - Arrival Time.",
-  "CPU idle time is included in the Gantt chart.",
-  "All comparison algorithms use the same input process dataset.",
-  "Context-switch time is zero, and all values are whole numbers (Arrival and Burst Time up to " + MAX_TIME + ", at most " + MAX_PROCESSES + " processes). Priority is required for every process so every algorithm can run on the same data."
-];
-
-function renderStatic() {
-  $("learnGrid").innerHTML = LEARN.map(([t, body]) => '<div class="card"><h3>' + t + "</h3><p>" + body + "</p></div>").join("");
-  $("assumptionList").innerHTML = ASSUMPTIONS.map(a => "<li>" + a + "</li>").join("");
-}
-
-/* ---------- events ---------- */
-function bindEvents() {
-  $("btnAdd").addEventListener("click", addOrSave);
-  $("btnEdit").addEventListener("click", startEdit);
-  $("btnDelete").addEventListener("click", deleteSelected);
-  $("btnClear").addEventListener("click", () => {
-    state.procs = []; state.selectedPid = null; state.explainPid = null; clearForm();
-    setMsg("All processes cleared.", "ok");
-    dataChanged();
-  });
-  $("btnSample").addEventListener("click", () => {
-    state.procs = SAMPLE.map(p => ({ ...p }));
-    state.quantum = 2; $("quantum").value = 2;
-    state.selectedPid = null; state.explainPid = null; clearForm();
-    setMsg("Sample data loaded (Round Robin quantum = 2).", "ok");
-    dataChanged();
-  });
-  ["fPid", "fAt", "fBt", "fPr"].forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter") addOrSave(); }));
-  $("quantum").addEventListener("change", readQuantum);
-
-  $("procTable").addEventListener("click", e => {
-    const tr = e.target.closest("tr[data-pid]");
-    if (!tr) return;
-    state.selectedPid = tr.dataset.pid;
-    renderProcTable();
-  });
-  $("algoCards").addEventListener("click", e => {
-    const b = e.target.closest("[data-algo]");
-    if (!b || b.dataset.algo === state.algo) return;
-    stopTimer();
-    state.algo = b.dataset.algo;
-    renderAll();
-  });
-  $("calcBox").addEventListener("click", e => {
-    const tr = e.target.closest("tr[data-pid]");
-    if (!tr) return;
-    state.explainPid = tr.dataset.pid;
-    renderSim();
-  });
-
-  $("btnStart").addEventListener("click", play);
-  $("btnResume").addEventListener("click", play);
-  $("btnPause").addEventListener("click", () => { stopTimer(); updateControls(); });
-  $("btnNext").addEventListener("click", nextStep);
-  $("btnReset").addEventListener("click", resetSim);
-  $("btnCompare").addEventListener("click", () => {
-    state.compareOn = true;
-    renderCompare();
-    $("compare").scrollIntoView({ behavior: "smooth" });
-  });
-}
-
-renderStatic();
-bindEvents();
-renderAll();
-
-} /* end of browser-only code */
+})();

@@ -19,6 +19,11 @@ const ALGOS = {
     type: "Non-Preemptive", color: "#22C55E",
     desc: "The process with the shortest burst time among the arrived processes is selected. Once execution starts, it continues until completion. This is NOT SRTF."
   },
+  srtf: {
+    key: "srtf", short: "SRTF", name: "Shortest Remaining Time First", label: "SRTF (Preemptive \u2013 Shortest Remaining Time First)",
+    type: "Preemptive", color: "#F97316",
+    desc: "SRTF selects the process with the shortest remaining execution time. If a new process arrives with a shorter remaining time than the currently running process, the CPU switches to the new process."
+  },
   priority: {
     key: "priority", short: "Priority", name: "Priority Scheduling", label: "Priority (Non-Preemptive Priority)",
     type: "Non-Preemptive", color: "#8B5CF6",
@@ -30,7 +35,7 @@ const ALGOS = {
     desc: "Each process receives CPU time for a fixed time quantum. If it does not finish, it returns to the end of the ready queue."
   }
 };
-const ALGO_ORDER = ["fcfs", "sjf", "priority", "rr"];
+const ALGO_ORDER = ["fcfs", "sjf", "srtf", "priority", "rr"];
 
 /* Tie-breaking: primary key, then earlier arrival, then input order */
 const COMPARE = {
@@ -67,7 +72,7 @@ function simulate(algoKey, input, quantum) {
       else if (running === p.pid) status = "running";
       else if (announced.has(p.pid)) status = "ready";
       return {
-        pid: p.pid, at: p.at, bt: p.bt, pr: p.pr, ct, fs, status,
+        pid: p.pid, at: p.at, bt: p.bt, pr: p.pr, ct, fs, status, rem: rem[p.pid],
         tat: ct !== null ? ct - p.at : null,
         wt: ct !== null ? ct - p.at - p.bt : null,
         rt: fs !== null ? fs - p.at : null
@@ -104,6 +109,11 @@ function simulate(algoKey, input, quantum) {
   }
 
   function arrivalWhy(pid) {
+    if (algoKey === "srtf" && running !== null) {
+      return byPid[pid].bt < rem[running]
+        ? pid + " arrives with burst " + byPid[pid].bt + ", which is shorter than " + running + "'s remaining time (" + rem[running] + "). SRTF will preempt " + running + "."
+        : pid + " arrives with burst " + byPid[pid].bt + ", which is not shorter than " + running + "'s remaining time (" + rem[running] + "), so " + running + " keeps the CPU.";
+    }
     if (isRR) return pid + " joins the end of the ready queue and waits for its turn. Processes that arrive during a time slice are queued before the running process comes back.";
     if (running !== null) return pid + " is now ready, but " + short + " is non-preemptive, so " + running + " keeps the CPU until it finishes.";
     return pid + " is ready. The CPU is free, so the scheduler can choose a process now.";
@@ -157,7 +167,48 @@ function simulate(algoKey, input, quantum) {
   snap("init", "Ready to simulate. Press Start or Next Step.", "Nothing has happened yet. The scheduler will make its first decision once a process has arrived.");
   advance(0);
 
-  if (!isRR) {
+  if (algoKey === "srtf") {
+    /* Preemptive SJF. After every arrival or completion the scheduler
+       re-decides. The running process wins ties so it is not interrupted
+       needlessly; then earlier arrival; then input order. */
+    while (doneOrder.length < n) {
+      if (running === null && !queue.length) { goIdle(); continue; }
+      const cands = (running !== null ? [running] : []).concat(queue).map(pid => byPid[pid]);
+      const pick = cands.slice().sort((a, b) =>
+        rem[a.pid] - rem[b.pid] || (b.pid === running) - (a.pid === running) || a.at - b.at || a.idx - b.idx)[0];
+      if (pick.pid !== running) {
+        const old = running;
+        if (old !== null) {
+          closedSegs.push({ pid: old, start: cur.start, end: time });
+          cur = null; running = null;
+          queue.push(old);
+          snap("preempt", old + " is preempted at time " + time + " with " + rem[old] + " unit(s) remaining.",
+            pick.pid + " has remaining time " + rem[pick.pid] + ", strictly less than " + old + "'s remaining time " + rem[old] + ". " + old + " returns to the ready queue with its updated remaining time.", old);
+        }
+        queue = queue.filter(pid => pid !== pick.pid);
+        running = pick.pid;
+        if (firstStart[pick.pid] === undefined) firstStart[pick.pid] = time;
+        cur = { pid: pick.pid, start: time };
+        const others = cands.filter(c => c.pid !== pick.pid);
+        const tied = others.filter(c => rem[c.pid] === rem[pick.pid]);
+        const why = others.length === 0
+          ? pick.pid + " is the only process available, so it was selected."
+          : "Remaining times: " + cands.map(c => c.pid + " (" + rem[c.pid] + ")").join(", ") + ". " + pick.pid + " has the shortest remaining time (" + rem[pick.pid] + "), so it was selected." +
+            (tied.length ? " " + tied.map(t => t.pid).join(", ") + " had the same remaining time, so the earlier arrival (then input order) decided." : "");
+        snap("select", "CPU " + (old !== null ? "switches to " : "selects ") + pick.pid + " at time " + time + " (remaining " + rem[pick.pid] + ").", why, pick.pid);
+      }
+      const nextArrival = pending().length ? pending()[0].at : Infinity;
+      advance(time + Math.min(rem[running], nextArrival - time));
+      if (rem[running] === 0) {
+        const pid = running;
+        closedSegs.push({ pid, start: cur.start, end: time });
+        cur = null; done[pid] = time; doneOrder.push(pid); running = null;
+        const r = makeRows().find(x => x.pid === pid);
+        snap("complete", pid + " completes at time " + time + ".",
+          "Its remaining time reached 0. CT=" + r.ct + ", TAT=" + r.ct + "-" + r.at + "=" + r.tat + ", WT=" + r.tat + "-" + r.bt + "=" + r.wt + ".", pid);
+      }
+    }
+  } else if (!isRR) {
     while (doneOrder.length < n) {
       if (!queue.length) { goIdle(); continue; }
       const cands = queue.map(pid => byPid[pid]);
@@ -226,7 +277,7 @@ if (typeof document !== "undefined") {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = v => (v === null || v === undefined ? "-" : (Number.isInteger(v) ? String(v) : v.toFixed(2)));
-const PALETTE = ["#8B5CF6", "#3B82F6", "#06B6D4", "#16A34A", "#D97706", "#DB2777", "#DC2626", "#0D9488", "#65A30D", "#EA580C", "#4F46E5", "#C026D3", "#0891B2", "#B45309", "#7C3AED"];
+const PALETTE = ["#8B5CF6", "#3B82F6", "#06B6D4", "#16A34A", "#E11D48", "#DB2777", "#DC2626", "#0D9488", "#65A30D", "#0EA5E9", "#4F46E5", "#C026D3", "#0891B2", "#B45309", "#7C3AED"];
 const SPEEDS = { slow: 1500, normal: 800, fast: 250 };
 const MAX_PROCESSES = 15, MAX_TIME = 1000;
 const SAMPLE = [
@@ -389,20 +440,21 @@ function ganttHTML(segs, cur, colorFn) {
 /* ---------- render: calculation table ---------- */
 const STATUS_COLOR = { running: "var(--blue)", ready: "var(--orange)", done: "var(--green)", notarr: "var(--grey)" };
 
-function calcTableHTML(rows, avg, selectable) {
-  let h = '<table class="tbl"><thead><tr><th>PID</th><th>AT</th><th>BT</th><th>Priority</th><th>CT</th><th>TAT</th><th>WT</th><th>RT</th></tr></thead><tbody>';
+function calcTableHTML(rows, avg, selectable, showRem) {
+  const remTh = showRem ? "<th>Remaining BT</th>" : "";
+  let h = '<table class="tbl"><thead><tr><th>PID</th><th>AT</th><th>BT</th>' + remTh + '<th>Priority</th><th>CT</th><th>TAT</th><th>WT</th><th>RT</th></tr></thead><tbody>';
   rows.forEach(r => {
     const c = v => (v === null ? '<td class="na">-</td>' : "<td>" + v + "</td>");
     h += "<tr" + (selectable ? ' class="clickable' + (r.pid === state.explainPid ? " sel" : "") + '" data-pid="' + esc(r.pid) + '"' : "") + '><td><span class="dot" style="background:' + STATUS_COLOR[r.status] + '"></span>' +
-      esc(r.pid) + "</td><td>" + r.at + "</td><td>" + r.bt + "</td><td>" + r.pr + "</td>" + c(r.ct) + c(r.tat) + c(r.wt) + c(r.rt) + "</tr>";
+      esc(r.pid) + "</td><td>" + r.at + "</td><td>" + r.bt + "</td>" + (showRem ? "<td>" + r.rem + "</td>" : "") + "<td>" + r.pr + "</td>" + c(r.ct) + c(r.tat) + c(r.wt) + c(r.rt) + "</tr>";
   });
-  if (avg) h += '<tr class="avg"><td>Average</td><td colspan="4"></td><td>' + avg.tat.toFixed(2) + "</td><td>" + avg.wt.toFixed(2) + "</td><td>" + avg.rt.toFixed(2) + "</td></tr>";
+  if (avg) h += '<tr class="avg"><td>Average</td><td colspan="' + (showRem ? 5 : 4) + '"></td><td>' + avg.tat.toFixed(2) + "</td><td>" + avg.wt.toFixed(2) + "</td><td>" + avg.rt.toFixed(2) + "</td></tr>";
   return h + "</tbody></table>";
 }
 
 function explainHTML(row) {
   if (!row) return '<p class="pending">Select a process in the calculation table to see how its values are worked out.</p>';
-  let h = "<p><strong>" + esc(row.pid) + "</strong></p><code>AT = " + row.at + "\nBT = " + row.bt + "</code>".replace("\n", "<br>");
+  let h = "<p><strong>" + esc(row.pid) + "</strong></p><code>AT = " + row.at + "<br>BT = " + row.bt + "</code>";
   if (row.ct === null) {
     h += '<p class="pending">' + (row.fs === null
       ? "This process has not started yet, so RT, CT, TAT and WT are not available."
@@ -454,7 +506,7 @@ function renderSim() {
     (run ? chip(run, "running", "") + '<span class="cpu-info">Remaining burst: ' + step.runRem + " of " + runRow.bt + "</span>"
       : (step.finished ? '<span class="cpu-info">All processes are done.</span>' : chip("Idle", "notarr", "") + '<span class="cpu-info">No process is using the CPU right now.</span>')) +
     '</div><div class="group"><div class="group-title">Ready queue (front on the left, back on the right)</div><div class="chips">' +
-    (step.queue.length ? step.queue.map(pid => chip(pid, "ready", "", step.type === "quantum" && pid === step.focus)).join("") : '<span class="queue-end">empty</span>') +
+    (step.queue.length ? step.queue.map(pid => chip(pid, "ready", "", (step.type === "quantum" || step.type === "preempt") && pid === step.focus)).join("") : '<span class="queue-end">empty</span>') +
     '</div></div><div class="group"><div class="group-title">Waiting processes (time waited so far)</div><div class="chips">' +
     (step.waiting.length ? step.waiting.map(w => chip(w.pid, "ready", "waited " + w.waited)).join("") : '<span class="queue-end">none</span>') +
     '</div></div><div class="group"><div class="group-title">Completed processes</div><div class="chips">' +
@@ -474,7 +526,7 @@ function renderSim() {
   box.scrollLeft = box.scrollWidth;
 
   /* calculation table + explanation */
-  $("calcBox").innerHTML = calcTableHTML(step.rows, step.avg, true) +
+  $("calcBox").innerHTML = calcTableHTML(step.rows, step.avg, true, state.algo === "srtf") +
     (step.avg ? '<p class="hint">Average TAT = ' + step.avg.tat.toFixed(2) + ", Average WT = " + step.avg.wt.toFixed(2) + ", Average RT = " + step.avg.rt.toFixed(2) + "</p>" : "");
   $("explainBox").innerHTML = explainHTML(step.rows.find(r => r.pid === state.explainPid));
 
@@ -546,13 +598,18 @@ function buildConclusion(results) {
   const parts = metrics.map(([m, name]) => {
     const w = winners(results, m);
     const v = results[w[0]].final.avg[m].toFixed(2);
-    if (w.length === ALGO_ORDER.length) return "all four algorithms tie for " + name + " (" + v + ")";
+    if (w.length === ALGO_ORDER.length) return "all " + ALGO_ORDER.length + " algorithms tie for " + name + " (" + v + ")";
     if (w.length > 1) return w.map(k => ALGOS[k].short).join(" and ") + " tie for the lowest " + name + " (" + v + ")";
     return ALGOS[w[0]].short + " gives the lowest " + name + " (" + v + ")";
   });
+  const sj = results.sjf.final.avg.wt, sr = results.srtf.final.avg.wt;
+  const srtfNote = Math.abs(sj - sr) < 1e-9
+    ? "On this dataset SRTF and SJF have the same average waiting time (" + sr.toFixed(2) + ")."
+    : "On this dataset SRTF's average waiting time (" + sr.toFixed(2) + ") is " + (sr < sj ? "lower" : "higher") + " than SJF's (" + sj.toFixed(2) + ").";
   return "<p>According to the current process dataset (" + state.procs.length + " process" + (state.procs.length > 1 ? "es" : "") +
     ", Round Robin time quantum = " + state.quantum + "), " + parts.join("; ") + ".</p>" +
     "<p>Round Robin shares the CPU in fixed time slices, so processes get their first turn early. That usually helps response time and fairness in interactive systems, but it can raise waiting and turnaround time and adds context switches.</p>" +
+    "<p>" + srtfNote + " SRTF is the preemptive version of SJF: it can switch away from a running process whenever a process with a shorter remaining time arrives. That often helps short jobs, but it causes more context switches and long jobs can starve.</p>" +
     "<p>SJF tends to give a low average waiting time among non-preemptive methods, but long jobs may wait a long time. FCFS is simple and fair by arrival order, but a long job can delay everyone behind it. Priority scheduling suits systems where some tasks matter more, but low-priority processes can starve.</p>" +
     "<p>Different algorithms suit different scheduling goals, so no single algorithm is best for every dataset. Change the processes or the quantum and the result will change.</p>";
 }
@@ -590,7 +647,7 @@ function renderCompare() {
   const results = {};
   ALGO_ORDER.forEach(k => { results[k] = simulate(k, state.procs, state.quantum); });
   $("compareOut").hidden = false;
-  $("compareHint").textContent = "All four algorithms ran on the same " + state.procs.length + " process(es). Round Robin time quantum = " + state.quantum + ".";
+  $("compareHint").textContent = "All " + ALGO_ORDER.length + " algorithms ran on the same " + state.procs.length + " process(es). Round Robin time quantum = " + state.quantum + ".";
 
   const metrics = ["wt", "tat", "rt"];
   const win = {};
@@ -602,7 +659,7 @@ function renderCompare() {
       metrics.map(m => '<td class="' + (win[m].includes(k) ? "best" : "") + '">' + results[k].final.avg[m].toFixed(2) + "</td>").join("") + "</tr>";
   });
   t += '<tr class="best-row"><td>Best</td><td></td>' + metrics.map(m =>
-    "<td>" + (win[m].length === ALGO_ORDER.length ? "Tie: all four" : win[m].length > 1 ? "Tie: " + win[m].map(k => ALGOS[k].short).join(", ") : ALGOS[win[m][0]].short) + "</td>").join("") + "</tr></tbody></table>";
+    "<td>" + (win[m].length === ALGO_ORDER.length ? "Tie: all " + ALGO_ORDER.length : win[m].length > 1 ? "Tie: " + win[m].map(k => ALGOS[k].short).join(", ") : ALGOS[win[m][0]].short) + "</td>").join("") + "</tr></tbody></table>";
   $("cmpTable").innerHTML = t;
 
   drawChart("chWT", "wt", "Average Waiting Time", results);
@@ -614,7 +671,7 @@ function renderCompare() {
     const a = ALGOS[k], f = results[k].final;
     return '<div class="card" style="border-top:4px solid ' + a.color + '"><h3>' + a.label + "</h3>" +
       '<div class="gantt-scroll">' + ganttHTML(results[k].segs, null, procColor) + "</div>" +
-      '<div class="table-wrap">' + calcTableHTML(f.rows, f.avg, false) + "</div></div>";
+      '<div class="table-wrap">' + calcTableHTML(f.rows, f.avg, false, k === "srtf") + "</div></div>";
   }).join("") + "</div>";
 }
 
@@ -624,6 +681,7 @@ const EX_TABLE = '<div class="mini table-wrap"><table class="tbl"><thead><tr><th
   "<tr><td>P2</td><td>1</td><td>2</td><td>5</td><td>4</td><td>2</td><td>2</td></tr></tbody></table></div>";
 const EX_GANTT = '<div class="mini">' + ganttHTML([{ pid: "P1", start: 0, end: 3 }, { pid: "P2", start: 3, end: 5 }], null, p => (p === "P1" ? "#8B5CF6" : "#3B82F6")) + "</div>";
 const EX_IDLE = '<div class="mini">' + ganttHTML([{ pid: "P1", start: 0, end: 2 }, { pid: "IDLE", start: 2, end: 5 }, { pid: "P2", start: 5, end: 7 }], null, p => (p === "P1" ? "#8B5CF6" : "#3B82F6")) + "</div>";
+const EX_SRTF = '<div class="mini">' + ganttHTML([{ pid: "P1", start: 0, end: 2 }, { pid: "P2", start: 2, end: 4 }, { pid: "P1", start: 4, end: 7 }], null, p => (p === "P1" ? "#8B5CF6" : "#3B82F6")) + "<p class=\"hint\">P1 (burst 5) is preempted at time 2 when P2 (burst 2) arrives. P1 then finishes with its remaining 3 units.</p></div>";
 const EX_QUEUE = '<div class="chips" style="margin:8px 0">' + chip("P2", "ready", "") + chip("P3", "ready", "") + chip("P4", "ready", "") + '<span class="queue-end">&larr; next to run is on the left</span></div>';
 
 const LEARN = [
@@ -640,7 +698,8 @@ const LEARN = [
   ["11. What is Preemptive Scheduling?", "The operating system may interrupt a running process and give the CPU to another one. Round Robin does this when a time quantum ends."],
   ["12. What is Non-Preemptive Scheduling?", "Once a process starts running, it keeps the CPU until it finishes. FCFS, SJF and Non-Preemptive Priority work this way."],
   ["13. What is Time Quantum?", "In Round Robin, the maximum time a process may use the CPU in one turn. With quantum 2, a process with BT = 5 runs 2, then waits at the back of the queue, runs 2 more, waits again, then runs its last 1 unit."],
-  ["14. What is CPU Idle Time?", "Time during which no process is ready, so the CPU does nothing. It appears in the Gantt chart as an Idle block, for example when the next process arrives later than the current one finishes." + EX_IDLE]
+  ["14. What is CPU Idle Time?", "Time during which no process is ready, so the CPU does nothing. It appears in the Gantt chart as an Idle block, for example when the next process arrives later than the current one finishes." + EX_IDLE],
+  ["15. What is SRTF?", "Shortest Remaining Time First is the preemptive version of SJF. Whenever a new process arrives, the scheduler compares its burst time with the running process's <em>remaining</em> time. If the new one is strictly shorter, the CPU switches to it and the old process waits with its remaining time. SJF never switches; SRTF can." + EX_SRTF]
 ];
 
 const ASSUMPTIONS = [
@@ -649,6 +708,7 @@ const ASSUMPTIONS = [
   "SJF uses Burst Time to select the next available process.",
   "SJF is non-preemptive, not SRTF.",
   "Priority Scheduling is non-preemptive.",
+  "SRTF is preemptive: a running process is interrupted only when a newly available process has a strictly smaller remaining time. If remaining times tie, the running process continues; otherwise the earlier arrival, then input order, wins.",
   "FCFS is based on Arrival Time and is not priority-based.",
   "Round Robin uses a user-defined Time Quantum. Processes that arrive during a time slice (or exactly when it ends) are queued before the unfinished running process returns to the queue.",
   "Response Time is the first CPU start time minus Arrival Time.",
@@ -656,7 +716,7 @@ const ASSUMPTIONS = [
   "Turnaround Time = Completion Time - Arrival Time.",
   "CPU idle time is included in the Gantt chart.",
   "All comparison algorithms use the same input process dataset.",
-  "Context-switch time is zero, and all values are whole numbers (Arrival and Burst Time up to " + MAX_TIME + ", at most " + MAX_PROCESSES + " processes). Priority is required for every process so all four algorithms can run on the same data."
+  "Context-switch time is zero, and all values are whole numbers (Arrival and Burst Time up to " + MAX_TIME + ", at most " + MAX_PROCESSES + " processes). Priority is required for every process so every algorithm can run on the same data."
 ];
 
 function renderStatic() {

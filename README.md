@@ -1,273 +1,205 @@
 # CPU Scheduling Simulator
 
-### An Interactive Learning and Comparison Platform for Operating Systems
+An interactive learning and comparison platform for Operating Systems (B.Tech project). It replays scheduling decisions step by step so students can understand the ready queue, Gantt chart and calculation table.
 
-## 1. Project Overview
+## Objectives
 
-The CPU Scheduling Simulator is an interactive web-based application developed to demonstrate and understand different CPU scheduling algorithms used in Operating Systems.
+- Teach FCFS, SJF, SRTF, Priority and Round Robin.
+- Show scheduling decisions with simple explanations.
+- Compare all five algorithms using the same input.
+- Provide a searchable PDF Study Material Library.
+- Display a four-member team section.
 
-The main purpose of this project is to help students understand how the CPU selects processes for execution, how the ready queue works, and how scheduling algorithms affect waiting time, turnaround time, and response time.
+## Technology Stack
 
-The application provides step-by-step simulation, dynamically generated Gantt charts, process calculation tables, and performance comparisons between different scheduling algorithms.
+- HTML5, CSS3 and JavaScript
+- Chart.js for comparison graphs
+- PDF.js for PDF preview and text extraction
+- IndexedDB for local PDF and team photo storage
+- No backend or cloud database
 
-## 2. Objectives
-
-- To understand the working of different CPU scheduling algorithms.
-- To visually demonstrate process execution using Gantt charts.
-- To calculate Completion Time, Turnaround Time, Waiting Time, and Response Time.
-- To understand the difference between Preemptive and Non-Preemptive scheduling.
-- To compare the performance of different scheduling algorithms.
-- To provide an interactive learning experience for students.
-
-## 3. Technologies Used
-
-| Technology | Purpose |
-|---|---|
-| HTML5 | Structure of the application |
-| CSS3 | Styling and responsive design |
-| JavaScript | Scheduling algorithms and calculations |
-| Chart.js | Performance comparison graphs |
-| Git and GitHub | Version control and project hosting |
-| VS Code | Development environment |
-
-## 4. Scheduling Algorithms Implemented
-
-This project implements four CPU scheduling algorithms.
-
-### A. FCFS – First Come First Served
-
-**Type: Non-Preemptive Scheduling**
-
-- Processes are executed according to their arrival time.
-- The process that arrives first gets the CPU first.
-- Once execution starts, the process continues until completion.
-- FCFS is not a priority-based scheduling algorithm.
-
-### B. SJF – Shortest Job First
-
-**Type: Non-Preemptive Scheduling**
-
-- The process with the shortest burst time among the arrived processes is selected.
-- Once execution starts, the process continues until completion.
-- A newly arriving shorter process cannot interrupt the running process.
-
-### C. Priority Scheduling
-
-**Type: Non-Preemptive Priority Scheduling**
-
-- Each process is assigned a priority number.
-- The process with the highest priority is selected first.
-- A smaller priority number represents a higher priority.
-- Once execution starts, the process continues until completion.
-
-### D. Round Robin
-
-**Type: Preemptive Scheduling**
-
-- Each process gets CPU time for a fixed time quantum.
-- If a process is not completed within its time quantum, it returns to the end of the ready queue.
-- Every ready process gets an opportunity to execute.
-- It is commonly used in time-sharing systems.
-
-## 5. Preemptive vs Non-Preemptive Scheduling
-
-**Non-Preemptive Scheduling:**
-
-Once a process gets the CPU, it continues execution until it finishes. The CPU is not taken away from the running process.
-
-Algorithms:
-- FCFS
-- SJF
-- Non-Preemptive Priority
-
-**Preemptive Scheduling:**
-
-The CPU can interrupt a running process and allocate it to another process.
-
-Algorithm:
-- Round Robin
-
-**Note:** SJF and SRTF are different algorithms. This project implements Non-Preemptive SJF, not SRTF.
-
-## 6. Features
-
-- Interactive process input form.
-- Add, edit, and delete processes.
-- Input validation.
-- Sample process dataset.
-- Four CPU scheduling algorithms.
-- Step-by-step simulation.
-- Start, pause, resume, next step, and reset controls.
-- Adjustable simulation speed.
-- Live CPU status display.
-- Dynamic ready queue visualization.
-- Real-time Gantt chart generation.
-- Process calculation table.
-- Automatic calculation of CT, TAT, WT, and RT.
-- Average waiting, turnaround, and response time.
-- Individual algorithm simulation.
-- Compare All Algorithms feature.
-- Performance comparison graphs.
-- Beginner-friendly learning section.
-- Dark-themed responsive interface.
-
-## 7. CPU Scheduling Formulas
-
-The following formulas are used to calculate scheduling performance.
-
-**Completion Time (CT)**
-
-The time at which a process finishes execution.
-
-**Turnaround Time (TAT)**
-
-TAT = CT - AT
-
-**Waiting Time (WT)**
-
-WT = TAT - BT
-
-**Response Time (RT)**
-
-RT = First CPU Start Time - AT
-
-**Average Turnaround Time**
-
-Average TAT = Total Turnaround Time / Number of Processes
-
-**Average Waiting Time**
-
-Average WT = Total Waiting Time / Number of Processes
-
-**Average Response Time**
-
-Average RT = Total Response Time / Number of Processes
-
-Where:
-
-- AT = Arrival Time
-- BT = Burst Time
-- CT = Completion Time
-- TAT = Turnaround Time
-- WT = Waiting Time
-- RT = Response Time
-
-## 8. Sample Input Dataset
-
-The following sample dataset is used to demonstrate the algorithms.
-
-| Process | Arrival Time | Burst Time | Priority |
-|---|---:|---:|---:|
-| P1 | 0 | 7 | 2 |
-| P2 | 2 | 4 | 1 |
-| P3 | 4 | 1 | 3 |
-| P4 | 5 | 4 | 2 |
-
-Default Round Robin Time Quantum = 2.
-
-## 9. Algorithm Comparison
-
-The application compares the performance of all four algorithms using the same process dataset.
-
-The comparison is based on:
-
-- Average Waiting Time
-- Average Turnaround Time
-- Average Response Time
-
-The application also highlights the algorithm with the lowest average value for each metric.
-
-The results are calculated dynamically according to the user's input.
-
-## 10. Scheduling Assumptions and Tie-Breaking Rules
-
-1. Smaller priority number represents higher priority.
-2. Processes with equal arrival times follow their input order.
-3. FCFS selects processes based on arrival time.
-4. SJF selects the shortest burst time among available processes.
-5. Priority Scheduling selects the highest-priority available process.
-6. SJF and Priority Scheduling are non-preemptive in this project.
-7. Round Robin uses a user-defined time quantum.
-8. Processes arriving during a Round Robin time slice enter the ready queue before the unfinished running process is reinserted.
-9. CPU idle time is displayed when no process is available.
-10. Response Time is calculated using the first CPU start time.
-
-## 11. Project Folder Structure
+## Project Folder Structure
 
 ```text
-CPU-Scheduling-Simulator/
-│
+cpu/
 ├── index.html
 ├── style.css
 ├── script.js
+├── storage.js
+├── library.js
+├── team.js
+├── assets/
+│   └── team/
+│       ├── member1.jpg
+│       ├── member2.jpg
+│       ├── member3.jpg
+│       └── member4.jpg
 └── README.md
 ```
 
-- **index.html:** Contains the structure of the web application.
-- **style.css:** Contains the design, layout, colors, and responsive styling.
-- **script.js:** Implements scheduling algorithms, simulation logic, and calculations.
-- **README.md:** Contains project documentation and instructions.
+## How to Run the Project
 
-## 12. How to Run the Project
+1. Open the project folder in VS Code.
+2. Open `index.html`.
+3. Right-click and select Open with Live Server.
+4. Enter process details or click Load Sample Data.
+5. Select an algorithm.
+6. Click Start or Next Step.
+7. Observe the Gantt chart, ready queue and calculation table.
+8. Click Compare All Algorithms to compare all five algorithms.
 
-Follow these steps to run the application locally.
+An internet connection is required for Chart.js and PDF.js CDN resources.
 
-1. Install Visual Studio Code.
-2. Open the project folder in VS Code.
-3. Make sure all project files are present.
-4. Install the Live Server extension if it is not already installed.
-5. Open `index.html`.
-6. Right-click and select **Open with Live Server**.
-7. The application will open in your web browser.
+## The Five CPU Scheduling Algorithms
 
-## 13. How to Use the Simulator
+| Algorithm   | Type           | Selection Rule                     |
+| ----------- | -------------- | ---------------------------------- |
+| FCFS        | Non-Preemptive | Earliest Arrival Time              |
+| SJF         | Non-Preemptive | Smallest Burst Time                |
+| SRTF        | Preemptive     | Smallest Remaining Time            |
+| Priority    | Non-Preemptive | Smallest Priority Number           |
+| Round Robin | Preemptive     | FIFO Ready Queue with Time Quantum |
 
-1. Open the CPU Scheduling Simulator.
-2. Add processes by entering Process ID, Arrival Time, Burst Time, and Priority.
-3. Select an algorithm.
-4. Enter the Time Quantum when using Round Robin.
-5. Start the simulation.
-6. Use Next Step, Pause, and Resume to understand process execution.
-7. Observe the CPU status and ready queue.
-8. Watch the Gantt chart build dynamically.
-9. Check the calculation table for CT, TAT, WT, and RT.
-10. Select Compare All Algorithms to compare their performance.
+### SJF vs SRTF
 
-## 14. Applications of CPU Scheduling
+SJF never interrupts a running process. SRTF is the preemptive version of SJF and can switch to a newly arrived process if it has a strictly smaller remaining burst time.
 
-CPU scheduling is important in:
+## Formulas
 
-- Operating Systems.
-- Multitasking environments.
-- Time-sharing systems.
-- Process management.
-- Resource allocation.
-- Computer system performance optimization.
+- Turnaround Time (TAT) = Completion Time (CT) - Arrival Time (AT)
+- Waiting Time (WT) = TAT - Burst Time (BT)
+- Response Time (RT) = First CPU Start Time - Arrival Time (AT)
+- Average = Sum of values / Number of processes
 
-## 15. Future Scope
+## Scheduling Rules
 
-The project can be extended with:
+1. Smaller priority number represents higher priority.
+2. FCFS selects by arrival time.
+3. SJF selects the shortest burst among arrived processes.
+4. SRTF selects the shortest remaining time.
+5. Priority scheduling is non-preemptive.
+6. Round Robin uses a user-defined time quantum.
+7. CPU idle time is displayed when no process is available.
+8. Equal arrival times follow input order.
+9. A running SRTF process is not interrupted when remaining times are equal.
 
-- Preemptive SJF (SRTF).
-- Preemptive Priority Scheduling.
-- Additional scheduling algorithms.
-- More advanced performance analytics.
-- Exporting simulation results.
-- User-defined scheduling scenarios.
-- Step-by-step algorithm explanations.
+## Sample Input
 
-## 16. Conclusion
+| PID |  AT |  BT | Priority |
+| --- | --: | --: | -------: |
+| P1  |   0 |   7 |        2 |
+| P2  |   2 |   4 |        1 |
+| P3  |   4 |   1 |        3 |
+| P4  |   5 |   4 |        2 |
 
-The CPU Scheduling Simulator provides an interactive way to learn and understand CPU scheduling concepts.
+Default Round Robin Time Quantum = 2.
 
-By visualizing process execution, ready queue operations, Gantt charts, and scheduling calculations, the project helps students understand the practical working of CPU scheduling algorithms.
+## Sample Comparison Results
 
-It also enables students to compare different algorithms and understand how scheduling decisions affect system performance.
+| Algorithm   | Average WT | Average TAT | Average RT |
+| ----------- | ---------: | ----------: | ---------: |
+| FCFS        |       4.75 |        8.75 |       4.75 |
+| SJF         |       4.00 |        8.00 |       4.00 |
+| Priority    |       5.50 |        9.50 |       5.50 |
+| SRTF        |       3.00 |        7.00 |       0.50 |
+| Round Robin |       5.00 |        9.00 |       1.50 |
 
----
+These values correspond to the sample input and are calculated dynamically by the application.
+
+## Interactive Features
+
+- Add, edit and delete processes.
+- Start, pause, resume, reset and next-step controls.
+- Slow, normal and fast simulation speeds.
+- Live Gantt chart.
+- Ready queue and CPU status.
+- Process calculation table.
+- Average WT, TAT and RT.
+- Compare all five algorithms.
+- Comparison graphs and automatic conclusion.
+- Beginner-friendly learning section.
+
+## Study Material Library
+
+The application provides a PDF Study Material Library.
+
+Features:
+
+- Upload PDF notes and study materials.
+- Preview PDFs using PDF.js.
+- Search document titles and extracted PDF text.
+- Add descriptions and notes.
+- Download, open and delete documents.
+- Filter documents by category.
+
+### Storage Information
+
+PDF documents, notes and extracted text are stored in browser IndexedDB.
+
+- Data remains after page refresh.
+- Data is local to the browser and device.
+- Documents are not automatically uploaded to GitHub or cloud storage.
+- Clearing browser site data may delete saved documents.
+- Scanned PDFs require OCR, which is not included.
+
+## Meet Our Team
+
+The application includes exactly four team member cards.
+
+Each card supports:
+
+- Editable member name.
+- Editable role.
+- Photo upload and preview.
+- JPG, JPEG, PNG and WebP image formats.
+
+### Adding Public Team Photos
+
+To display actual team photos on the deployed website:
+
+1. Create the `assets/team/` folder.
+2. Add four photos named `member1.jpg`, `member2.jpg`, `member3.jpg` and `member4.jpg`.
+3. Open `team.js` and update member names, roles and photo paths.
+4. Commit and push the changes to GitHub.
+
+Photos selected through the browser upload button are stored locally in that browser. They are not automatically uploaded to GitHub or visible to other visitors.
+
+## Applications of CPU Scheduling
+
+- Operating Systems
+- Multitasking environments
+- Time-sharing systems
+- Process management
+- Resource allocation
+- Computer system performance analysis
+
+## Future Scope
+
+- Preemptive Priority Scheduling
+- Additional scheduling algorithms
+- Export simulation results
+- More advanced performance analytics
+- Additional learning scenarios
+
+## Conclusion
+
+The CPU Scheduling Simulator provides an interactive way to understand CPU scheduling algorithms. It helps students visualize process execution, ready queue operations, Gantt charts and scheduling calculations while comparing different algorithms.
+
+## Project Information
 
 **Project Category:** Operating Systems
 
 **Project Type:** Educational Web Application
 
-**Developed Using:** HTML, CSS, and JavaScript
+**Developed Using:** HTML, CSS and JavaScript
+
+## Deploying Changes
+
+```bash
+git status
+git add .
+git commit -m "Update CPU Scheduling Simulator"
+git push origin main
+```
+
+Vercel automatically starts a new deployment after a successful push to the connected GitHub branch.

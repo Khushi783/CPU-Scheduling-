@@ -18,6 +18,8 @@
     <a href="#preemptive">Preemptive vs Non-Preemptive</a>
     <a href="#learn">Learn</a>
     <a href="#assumptions">Assumptions</a>
+    <a href="#library">Study Library</a>
+    <a href="#team">Team</a>
   </div>
 </nav>
 
@@ -128,7 +130,7 @@
 <!-- ================= COMPARE ================= -->
 <section class="panel" id="compare">
   <h2>3. Compare all algorithms</h2>
-  <p class="hint" id="compareHint">Add processes, then press <strong>Compare All Algorithms</strong>. All four algorithms run on exactly the same data.</p>
+  <p class="hint" id="compareHint">Add processes, then press <strong>Compare All Algorithms</strong>. All five algorithms run on exactly the same data.</p>
   <div id="compareOut" hidden>
     <div class="card"><h3>Final comparison</h3><div class="table-wrap" id="cmpTable"></div></div>
     <div class="charts">
@@ -153,7 +155,7 @@
     <div class="card">
       <h3>Preemptive Scheduling</h3>
       <p>The operating system can interrupt a running process and give the CPU to another process.</p>
-      <p>Algorithm in this project: <strong>Round Robin</strong>.</p>
+      <p>Algorithms in this project: <strong>Round Robin</strong> and <strong>SRTF</strong>.</p>
     </div>
   </div>
   <ul class="plain">
@@ -161,7 +163,7 @@
     <li><strong>SJF</strong> picks the process with the shortest Burst Time among those that have arrived.</li>
     <li><strong>Priority Scheduling</strong> picks by Priority Number (smaller number = higher priority).</li>
     <li><strong>Round Robin</strong> gives every process a turn of one Time Quantum.</li>
-    <li><strong>SJF and SRTF are different.</strong> SJF (used here) never interrupts a running process. SRTF is the preemptive version, which switches when a shorter job arrives. This project does not implement SRTF.</li>
+    <li><strong>SJF and SRTF are different.</strong> SJF is non-preemptive: it never interrupts a running process. SRTF is the preemptive version of SJF: it compares every new arrival with the running process's remaining time and switches if the new one is strictly shorter.</li>
   </ul>
 </section>
 
@@ -177,10 +179,65 @@
   <ol class="plain" id="assumptionList"></ol>
 </section>
 
+<!-- ================= STUDY MATERIAL LIBRARY ================= -->
+<section class="panel" id="library">
+  <h2>Study Material Library</h2>
+  <p class="hint">Upload PDF notes and examples, then preview, search and annotate them. Files are stored in <strong>this browser only</strong> (IndexedDB). They are not uploaded to any server, and they are not shared with other people or other devices.</p>
+
+  <div class="card">
+    <div class="dropzone" id="libDrop" tabindex="0" role="button" aria-label="Drop a PDF here or press Enter to choose a file">
+      <p><strong>Drag and drop a PDF here</strong></p>
+      <p class="hint">PDF files only, up to 25 MB</p>
+      <button class="btn primary" id="libPick" type="button">Upload PDF</button>
+      <input type="file" id="libFile" accept="application/pdf,.pdf" hidden>
+    </div>
+    <p class="msg error" id="libError" role="alert" hidden></p>
+    <p class="msg ok" id="libInfo" role="status" hidden></p>
+
+    <div id="libForm" hidden>
+      <p id="libFileInfo"></p>
+      <div class="form-row">
+        <label>Document title<input id="libTitle" type="text" maxlength="120"></label>
+        <label>Subject / category<select id="libCategory"></select></label>
+      </div>
+      <label>Description or notes<input id="libDesc" type="text" maxlength="300" placeholder="What is this document about?"></label>
+      <p class="hint" id="libStatus"></p>
+      <div id="libPendingView" class="pdf-view"></div>
+      <div class="btn-row">
+        <button class="btn primary" id="libSave">Save Document</button>
+        <button class="btn" id="libCancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Saved documents</h3>
+    <label>Search by title, category, notes or text inside the PDFs
+      <input id="libSearch" type="search" placeholder="e.g. round robin quantum">
+    </label>
+    <div class="filters" id="libFilters"></div>
+    <div class="doc-grid" id="libList"></div>
+    <p class="hint" id="libUsage"></p>
+  </div>
+
+  <div class="card" id="libDetail" hidden></div>
+</section>
+
+<!-- ================= MEET OUR TEAM (always the last section) ================= -->
+<section class="panel team" id="team">
+  <h2>Meet Our Team</h2>
+  <p class="hint">Edit a name or role by clicking on it. Photos you choose here are saved in your own browser only. To show photos to every visitor of the deployed site, add the image files to <code>assets/team/</code> (see README) and push to GitHub.</p>
+  <div class="team-grid" id="teamGrid"></div>
+  <div class="btn-row"><button class="btn" id="teamReset">Reset to project defaults</button></div>
+  <p class="footer-line">CPU Scheduling Simulator - B.Tech Operating Systems project. Built with HTML, CSS and vanilla JavaScript.</p>
+</section>
+
 </main>
 
-<footer class="footer">CPU Scheduling Simulator - B.Tech Operating Systems project. Built with HTML, CSS and vanilla JavaScript.</footer>
-
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="storage.js"></script>
 <script src="script.js"></script>
+<script src="library.js"></script>
+<script src="team.js"></script>
 </body>
 </html>

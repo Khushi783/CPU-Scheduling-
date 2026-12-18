@@ -5,7 +5,7 @@
   if (typeof document === "undefined") return;
 
   const TEAM = [
-    { name: "Khushi Hedau", photo: "images/Khushi Hedau.png" },
+   { name: "Khushi Hedau", photo: "images/khushi-hedau.png" },
     { name: "Akshada Andhale", photo: "images/Akshada Andhale.png" },
     { name: "Ananya Agrawal", photo: "images/Ananya Agrawal.png" },
     { name: "Jayant Sengar", photo: "images/Jayant Sengar.png" }
